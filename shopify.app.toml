@@ -1,0 +1,54 @@
+# Sample-to-Credit — Shopify app configuration.
+# Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
+# NOTE: `client_id` and `application_url` are filled in by `shopify app config link`
+# / `shopify app dev` against your Partner app. Placeholders below are safe to commit.
+
+name = "not-free-samples"
+handle = "not-free-samples"
+# client_id = ""            # set by `shopify app config link`
+application_url = "https://example.com"
+embedded = true
+
+[build]
+include_config_on_deploy = true
+
+[access_scopes]
+# Least privilege — spec §4.
+scopes = "write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,read_orders,read_products"
+
+[auth]
+redirect_urls = [
+  "https://example.com/auth/callback",
+  "https://example.com/auth/shopify/callback",
+  "https://example.com/api/auth/callback"
+]
+
+[webhooks]
+api_version = "2026-07"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "/webhooks/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/scopes_update" ]
+  uri = "/webhooks/app/scopes_update"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/paid" ]
+  uri = "/webhooks/orders/paid"
+
+  [[webhooks.subscriptions]]
+  topics = [ "refunds/create" ]
+  uri = "/webhooks/refunds/create"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/cancelled" ]
+  uri = "/webhooks/orders/cancelled"
+
+  [[webhooks.subscriptions]]
+  topics = [ "customers/create" ]
+  uri = "/webhooks/customers/create"
+
+[pos]
+embedded = false

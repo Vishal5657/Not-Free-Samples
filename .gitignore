@@ -1,0 +1,21 @@
+node_modules
+/build
+/.cache
+/public/build
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Prisma dev database
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/dev.sqlite
+
+# Shopify CLI
+.shopify
+extensions/**/dist
+
+# Vite
+/.vite
+*.local

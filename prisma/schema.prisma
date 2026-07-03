@@ -1,0 +1,124 @@
+// Prisma schema for the Sample-to-Credit app.
+// Shopify remains the source of truth for BALANCES; we store INTENT + ATTRIBUTION.
+// SQLite for dev, Postgres for prod (swap `provider` + DATABASE_URL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// --- Shopify app session storage (template default; keep it) ---
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+}
+
+// --- App domain models (spec §6) ---
+
+model SampleRule {
+  id                   String   @id @default(cuid())
+  shop                 String
+  sampleVariantIds     String // JSON array of variant GIDs
+  creditAmount         Decimal
+  currency             String   @default("INR")
+  expiryDays           Int      @default(90)
+  targetProductIds     String // JSON — framing/UX only
+  oneCreditPerCustomer Boolean  @default(true)
+  active               Boolean  @default(true)
+  createdAt            DateTime @default(now())
+
+  @@index([shop])
+  @@index([active])
+}
+
+model CreditGrant {
+  id                         String    @id @default(cuid())
+  shop                       String
+  shopifyCustomerId          String
+  orderId                    String
+  orderLineId                String
+  sampleSku                  String
+  amount                     Decimal
+  currency                   String    @default("INR")
+  shopifyCreditTransactionId String?
+  targetProductIds           String // JSON
+  qrToken                    String    @unique
+  qrFirstScanAt              DateTime?
+  scanCount                  Int       @default(0)
+  status                     String    @default("issued") // issued|clawed_back|expired|redeemed
+  issuedAt                   DateTime  @default(now())
+  expiresAt                  DateTime?
+
+  @@index([shop])
+  @@index([shopifyCustomerId])
+  @@index([orderId])
+  @@index([status])
+}
+
+model CustomerIndex {
+  id                String  @id @default(cuid())
+  shop              String
+  shopifyCustomerId String  @unique
+  totalGranted      Decimal @default(0)
+  grantCountBySku   String  @default("{}") // JSON
+  velocityFlag      Boolean @default(false)
+  manualReview      Boolean @default(false)
+
+  @@index([shop])
+}
+
+// Guest sample orders with no customer: hold the intent here until the
+// customer creates an account (matched by email) — see M3.
+model PendingGrant {
+  id               String    @id @default(cuid())
+  shop             String
+  email            String
+  orderId          String
+  orderLineId      String
+  sampleSku        String
+  amount           Decimal
+  currency         String    @default("INR")
+  targetProductIds String
+  expiryDays       Int       @default(90)
+  status           String    @default("pending") // pending|issued|cancelled
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+
+  @@index([shop])
+  @@index([email])
+  @@index([status])
+}
+
+model EventLog {
+  id        String   @id @default(cuid())
+  shop      String
+  type      String // issue|debit|scan|reminder_sent|manual_adjust
+  actor     String
+  payload   String // JSON
+  createdAt DateTime @default(now())
+
+  @@index([shop])
+  @@index([type])
+}
+
+model ProcessedWebhook {
+  id          String   @id // `${orderId}:${topic}`
+  processedAt DateTime @default(now())
+}
