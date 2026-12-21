@@ -55,3 +55,15 @@ Every handler: verify HMAC, reject stale timestamps, dedupe via `ProcessedWebhoo
 Shopify does not webhook per-credit redemption. Derive it: on `orders/paid`, inspect
 the payment for store-credit usage and attribute FIFO to open grants. Accept approximate
 attribution in V1; reconcile against Shopify's native store-credit transaction report.
+
+## Live-schema findings (Avikta Farms, 2026-07 — verified this session)
+- `storeCreditAccountCredit` input/return shapes match the spec exactly; the operation
+  passes live schema validation.
+- **`Customer.email` is DEPRECATED** in 2026-07 — use
+  `Customer.defaultEmailAddress { emailAddress }` in any Admin GraphQL we write. (Our
+  webhook handlers read email from the REST-shaped payload, so current code is unaffected;
+  this matters for future GraphQL customer lookups.)
+- The **MCP Admin connection is a limited grant** without `read/write_store_credit_account_transactions`.
+  It cannot issue or read store credit — only the **installed app's own token** (which
+  requests those scopes) can. ⇒ The live "pay a sample → credit issued" test can only be
+  run with the app installed via `shopify app dev`; there is no MCP shortcut.
