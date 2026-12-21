@@ -82,6 +82,105 @@ interface MatchedLine {
   };
 }
 
+interface CreditParams {
+  custGid: string;
+  amount: Prisma.Decimal;
+  currency: string;
+  expiresAt: Date;
+  targetProductIds: string;
+  sampleSku: string;
+  orderId: string;
+  orderLineId: string;
+}
+
+/**
+ * Issue native store credit to one customer and persist the attribution.
+ * Shared by direct order issuance (M2) and guest-order rescue (M3).
+ * Returns the new CreditGrant id on success, or an error string.
+ */
+export async function creditCustomer(
+  admin: AdminGraphqlClient,
+  shop: string,
+  p: CreditParams,
+): Promise<{ ok: boolean; grantId?: string; error?: string }> {
+  try {
+    const response = await admin.graphql(CREDIT_MUTATION, {
+      variables: {
+        id: p.custGid,
+        input: {
+          creditAmount: { amount: p.amount.toString(), currencyCode: p.currency },
+          expiresAt: p.expiresAt.toISOString(),
+          notify: true,
+        },
+      },
+    });
+    const body = await response.json();
+    const data = body?.data?.storeCreditAccountCredit;
+    const userErrors = data?.userErrors ?? [];
+    if (userErrors.length > 0) {
+      const msg = userErrors
+        .map((e: { message: string }) => e.message)
+        .join("; ");
+      await prisma.eventLog.create({
+        data: {
+          shop,
+          type: "issue_error",
+          actor: "system",
+          payload: JSON.stringify({ orderId: p.orderId, sku: p.sampleSku, userErrors }),
+        },
+      });
+      return { ok: false, error: `Credit failed for ${p.sampleSku}: ${msg}` };
+    }
+
+    const txn = data?.storeCreditAccountTransaction;
+    const grant = await prisma.creditGrant.create({
+      data: {
+        shop,
+        shopifyCustomerId: p.custGid,
+        orderId: p.orderId,
+        orderLineId: p.orderLineId,
+        sampleSku: p.sampleSku,
+        amount: p.amount,
+        currency: p.currency,
+        shopifyCreditTransactionId: txn?.id ?? null,
+        targetProductIds: p.targetProductIds,
+        qrToken: randomToken(),
+        status: "issued",
+        expiresAt: p.expiresAt,
+      },
+    });
+
+    await prisma.customerIndex.upsert({
+      where: { shopifyCustomerId: p.custGid },
+      create: {
+        shop,
+        shopifyCustomerId: p.custGid,
+        totalGranted: p.amount,
+        grantCountBySku: JSON.stringify({ [p.sampleSku]: 1 }),
+      },
+      update: { totalGranted: { increment: p.amount } },
+    });
+
+    await prisma.eventLog.create({
+      data: {
+        shop,
+        type: "issue",
+        actor: "system",
+        payload: JSON.stringify({
+          orderId: p.orderId,
+          sku: p.sampleSku,
+          customer: p.custGid,
+          amount: p.amount.toString(),
+          txnId: txn?.id ?? null,
+        }),
+      },
+    });
+    return { ok: true, grantId: grant.id };
+  } catch (err) {
+    return { ok: false, error: `Credit threw for ${p.sampleSku}: ${(err as Error).message}` };
+  }
+}
+
 /** Match order line items against active SampleRules (by variant GID). */
 export async function matchSampleLines(
   shop: string,
@@ -197,88 +296,94 @@ export async function issueCreditForOrder(
       continue;
     }
 
-    try {
-      const response = await admin.graphql(CREDIT_MUTATION, {
-        variables: {
-          id: custGid,
-          input: {
-            creditAmount: {
-              amount: rule.creditAmount.toString(),
-              currencyCode: rule.currency,
-            },
-            expiresAt: expiresAt.toISOString(),
-            notify: true,
-          },
-        },
-      });
-      const body = await response.json();
-      const data = body?.data?.storeCreditAccountCredit;
-      const userErrors = data?.userErrors ?? [];
-      if (userErrors.length > 0) {
-        const msg = userErrors
-          .map((e: { message: string }) => e.message)
-          .join("; ");
-        result.errors.push(`Credit failed for ${sku}: ${msg}`);
-        await prisma.eventLog.create({
-          data: {
-            shop,
-            type: "issue_error",
-            actor: "system",
-            payload: JSON.stringify({ orderId, sku, userErrors }),
-          },
-        });
-        continue;
-      }
+    const res = await creditCustomer(admin, shop, {
+      custGid,
+      amount: rule.creditAmount,
+      currency: rule.currency,
+      expiresAt,
+      targetProductIds: rule.targetProductIds,
+      sampleSku: sku,
+      orderId,
+      orderLineId: String(line.id),
+    });
+    if (res.ok) result.issued += 1;
+    else result.errors.push(res.error ?? "unknown credit error");
+  }
 
-      const txn = data?.storeCreditAccountTransaction;
-      await prisma.creditGrant.create({
-        data: {
-          shop,
-          shopifyCustomerId: custGid,
-          orderId,
-          orderLineId: String(line.id),
-          sampleSku: sku,
-          amount: rule.creditAmount,
-          currency: rule.currency,
-          shopifyCreditTransactionId: txn?.id ?? null,
-          targetProductIds: rule.targetProductIds,
-          qrToken: randomToken(),
-          status: "issued",
-          expiresAt,
-        },
-      });
+  return result;
+}
 
-      // Maintain a lightweight customer index for fraud/velocity (M6).
-      await prisma.customerIndex.upsert({
-        where: { shopifyCustomerId: custGid },
-        create: {
-          shop,
-          shopifyCustomerId: custGid,
-          totalGranted: rule.creditAmount,
-          grantCountBySku: JSON.stringify({ [sku]: 1 }),
-        },
-        update: {
-          totalGranted: { increment: rule.creditAmount },
-        },
-      });
+export interface RescueResult {
+  issued: number;
+  skipped: number;
+  errors: string[];
+}
 
-      await prisma.eventLog.create({
-        data: {
-          shop,
-          type: "issue",
-          actor: "system",
-          payload: JSON.stringify({
-            orderId,
-            sku,
-            customer: custGid,
-            amount: rule.creditAmount.toString(),
-            txnId: txn?.id ?? null,
-          }),
-        },
+/**
+ * M3 — Guest-order rescue.
+ * When a customer account is created, match held PendingGrant rows by email,
+ * issue the credit to the new customer, and mark each pending row resolved.
+ */
+export async function resolvePendingGrants(
+  admin: AdminGraphqlClient | undefined,
+  shop: string,
+  email: string,
+  custGid: string,
+): Promise<RescueResult> {
+  const result: RescueResult = { issued: 0, skipped: 0, errors: [] };
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return result;
+
+  const pending = await prisma.pendingGrant.findMany({
+    where: { shop, email: normalized, status: "pending" },
+  });
+  if (pending.length === 0) return result;
+
+  if (!admin) {
+    result.errors.push(`No admin client for ${shop} (app uninstalled?)`);
+    return result;
+  }
+
+  for (const pg of pending) {
+    // Respect one-credit-per-SKU-per-customer.
+    const existing = await prisma.creditGrant.findFirst({
+      where: {
+        shop,
+        shopifyCustomerId: custGid,
+        sampleSku: pg.sampleSku,
+        status: { in: ["issued", "redeemed"] },
+      },
+    });
+    if (existing) {
+      await prisma.pendingGrant.update({
+        where: { id: pg.id },
+        data: { status: "cancelled", resolvedAt: new Date() },
+      });
+      result.skipped += 1;
+      continue;
+    }
+
+    const expiresAt = new Date(
+      Date.now() + pg.expiryDays * 24 * 60 * 60 * 1000,
+    );
+    const res = await creditCustomer(admin, shop, {
+      custGid,
+      amount: pg.amount,
+      currency: pg.currency,
+      expiresAt,
+      targetProductIds: pg.targetProductIds,
+      sampleSku: pg.sampleSku,
+      orderId: pg.orderId,
+      orderLineId: pg.orderLineId,
+    });
+    if (res.ok) {
+      await prisma.pendingGrant.update({
+        where: { id: pg.id },
+        data: { status: "issued", resolvedAt: new Date() },
       });
       result.issued += 1;
-    } catch (err) {
-      result.errors.push(`Credit threw for ${sku}: ${(err as Error).message}`);
+    } else {
+      result.errors.push(res.error ?? "unknown credit error");
     }
   }
 

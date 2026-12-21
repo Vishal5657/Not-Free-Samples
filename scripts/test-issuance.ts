@@ -7,6 +7,7 @@ import prisma from "../app/db.server";
 import { Prisma } from "@prisma/client";
 import {
   issueCreditForOrder,
+  resolvePendingGrants,
   type AdminGraphqlClient,
   type OrdersPaidPayload,
 } from "../app/models/issuance.server";
@@ -179,6 +180,66 @@ async function main() {
   }
   check("second claim throws P2002 (replay skipped)", secondClaimRejected);
   await prisma.processedWebhook.deleteMany({ where: { id: dedupeId } });
+
+  console.log("Test 7: guest order → pending → rescue issues on account creation");
+  await prisma.pendingGrant.deleteMany({ where: { shop: SHOP } });
+  await issueCreditForOrder(
+    mockAdmin,
+    SHOP,
+    paidOrder({ id: 7001, customer: null, email: "RescueMe@Example.com" }),
+  );
+  const pendingBefore = await prisma.pendingGrant.count({
+    where: { shop: SHOP, status: "pending" },
+  });
+  check("one pending grant held", pendingBefore === 1);
+  const rescueGid = "gid://shopify/Customer/950";
+  const res7 = await resolvePendingGrants(
+    mockAdmin,
+    SHOP,
+    "rescueme@example.com",
+    rescueGid,
+  );
+  check("rescue issued == 1", res7.issued === 1);
+  const rescuedGrant = await prisma.creditGrant.findFirst({
+    where: { shop: SHOP, shopifyCustomerId: rescueGid },
+  });
+  check("CreditGrant created for rescued customer", !!rescuedGrant);
+  const pendingAfter = await prisma.pendingGrant.findFirst({
+    where: { shop: SHOP },
+  });
+  check("pending row marked issued", pendingAfter?.status === "issued");
+
+  console.log("Test 8: rescue is idempotent — re-running issues nothing");
+  const res8 = await resolvePendingGrants(
+    mockAdmin,
+    SHOP,
+    "rescueme@example.com",
+    rescueGid,
+  );
+  check("second rescue issued == 0", res8.issued === 0);
+
+  console.log("Test 9: rescue skips SKU the customer already holds");
+  await prisma.pendingGrant.create({
+    data: {
+      shop: SHOP,
+      email: "rescueme@example.com",
+      orderId: "9001",
+      orderLineId: "1",
+      sampleSku: "SAMPLE-GHEE",
+      amount: "349",
+      currency: "INR",
+      targetProductIds: "[]",
+      expiryDays: 90,
+    },
+  });
+  const res9 = await resolvePendingGrants(
+    mockAdmin,
+    SHOP,
+    "rescueme@example.com",
+    rescueGid,
+  );
+  check("duplicate-SKU rescue skipped == 1", res9.skipped === 1);
+  check("duplicate-SKU rescue issued == 0", res9.issued === 0);
 
   await reset();
 

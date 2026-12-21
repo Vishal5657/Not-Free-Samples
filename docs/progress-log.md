@@ -4,6 +4,42 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-21 — Session 2 (cont.) — live validation attempt + M3 guest rescue
+
+**Live validation (user asked): BLOCKED by scope, nothing changed.** Probed
+`storeCreditAccountCredit` (₹1, notify:false) against Avikta Farms via MCP. Result:
+`Access denied … Required access: write_store_credit_account_transactions`. The MCP admin
+grant lacks store-credit scopes (read too). Silver lining: the op passed **live schema
+validation** and only failed at the authorization layer — confirms our operation is
+structurally correct on the real 2026-07 API. The live "pay a sample → credit" test can
+only run with the app installed (`shopify app dev`); no MCP shortcut exists. Also found:
+`Customer.email` is deprecated → `defaultEmailAddress.emailAddress` (recorded in
+api-surface.md; current code reads webhook payloads so unaffected).
+
+**Done (M3 — guest-order rescue):**
+- Refactored `issuance.server.ts`: extracted `creditCustomer()` (GraphQL + CreditGrant +
+  CustomerIndex + EventLog), shared by M2 direct issuance and M3 rescue.
+- `resolvePendingGrants(admin, shop, email, custGid)` — match held `PendingGrant` rows by
+  (lowercased) email, issue via `creditCustomer`, mark rows `issued`; respects
+  one-credit-per-SKU-per-customer (marks dup `cancelled`).
+- `webhooks.customers.create` — HMAC auth + idempotency (ProcessedWebhook) → rescue;
+  releases claim + rethrows on error so Shopify retries.
+
+**Verified (green):** `scripts/test-issuance.ts` now 25/25 (adds: guest→pending→rescue
+issues + marks resolved; rescue idempotent; rescue skips SKU already held). `tsc` 0
+errors, `remix build` 0 errors.
+
+**Not verifiable here:** live M3 acceptance (guest sample order → create account with same
+email → credit issued) — needs the installed app on the dev store.
+
+**Next:** M4 — refund clawback. First verify `storeCreditAccountDebit` and `refundCreate`
+(`RefundMethodInput.storeCreditRefund`) shapes against the live schema, then: refunds/create
++ orders/cancelled → unspent grant → debit remainder, mark `clawed_back`; spent grant →
+manual-review queue. Note: `refundCreate` may be blocked via MCP (dangerous-mutation list),
+but the app's own token runs it — verify shape via `graphql_schema` only.
+
+---
+
 ## 2026-12-21 — Session 2 — M2 issuance path (verified offline)
 
 **Context recovered:** container was reset; pushed M1 scaffold intact. Reinstalled
