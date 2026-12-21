@@ -11,29 +11,58 @@ import {
   type AdminGraphqlClient,
   type OrdersPaidPayload,
 } from "../app/models/issuance.server";
+import {
+  clawbackForRefund,
+  clawbackForCancel,
+} from "../app/models/clawback.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
+let mockBalance = 0; // controls the store-credit balance the mock reports (M4)
 
 const mockAdmin: AdminGraphqlClient = {
-  async graphql() {
+  async graphql(query: string) {
     txnSeq += 1;
+    const q = String(query);
+    let data: any;
+    if (q.includes("StoreCreditBalance") || q.includes("storeCreditAccounts")) {
+      data = {
+        customer: {
+          storeCreditAccounts: {
+            edges: [
+              { node: { balance: { amount: String(mockBalance), currencyCode: "INR" } } },
+            ],
+          },
+        },
+      };
+    } else if (q.includes("storeCreditAccountDebit")) {
+      data = {
+        storeCreditAccountDebit: {
+          storeCreditAccountTransaction: {
+            id: `gid://shopify/StoreCreditAccountDebitTransaction/${txnSeq}`,
+            amount: { amount: "0", currencyCode: "INR" },
+            balanceAfterTransaction: { amount: "0", currencyCode: "INR" },
+          },
+          userErrors: [],
+        },
+      };
+    } else {
+      data = {
+        storeCreditAccountCredit: {
+          storeCreditAccountTransaction: {
+            id: `gid://shopify/StoreCreditAccountCreditTransaction/${txnSeq}`,
+            amount: { amount: "349.00", currencyCode: "INR" },
+            balanceAfterTransaction: { amount: "349.00", currencyCode: "INR" },
+            expiresAt: null,
+            account: { id: "gid://shopify/StoreCreditAccount/1" },
+          },
+          userErrors: [],
+        },
+      };
+    }
     return {
       async json() {
-        return {
-          data: {
-            storeCreditAccountCredit: {
-              storeCreditAccountTransaction: {
-                id: `gid://shopify/StoreCreditAccountCreditTransaction/${txnSeq}`,
-                amount: { amount: "349.00", currencyCode: "INR" },
-                balanceAfterTransaction: { amount: "349.00", currencyCode: "INR" },
-                expiresAt: null,
-                account: { id: "gid://shopify/StoreCreditAccount/1" },
-              },
-              userErrors: [],
-            },
-          },
-        };
+        return { data };
       },
     };
   },
@@ -240,6 +269,83 @@ async function main() {
   );
   check("duplicate-SKU rescue skipped == 1", res9.skipped === 1);
   check("duplicate-SKU rescue issued == 0", res9.issued === 0);
+
+  console.log("Test 10: refund of UNSPENT sample → debited, grant clawed_back");
+  await reset();
+  await prisma.sampleRule.create({
+    data: {
+      shop: SHOP,
+      sampleVariantIds: JSON.stringify(["gid://shopify/ProductVariant/111"]),
+      creditAmount: "349",
+      currency: "INR",
+      expiryDays: 90,
+      targetProductIds: "[]",
+      oneCreditPerCustomer: true,
+    },
+  });
+  await issueCreditForOrder(mockAdmin, SHOP, paidOrder({ id: 8001 }));
+  const g10 = await prisma.creditGrant.findFirst({ where: { shop: SHOP } });
+  mockBalance = 349; // full balance available → claw back succeeds
+  const c10 = await clawbackForRefund(mockAdmin, SHOP, {
+    id: 60001,
+    order_id: 8001,
+    refund_line_items: [{ line_item_id: 1, line_item: { sku: "SAMPLE-GHEE" } }],
+  });
+  check("clawedBack == 1", c10.clawedBack === 1);
+  const g10after = await prisma.creditGrant.findUnique({ where: { id: g10!.id } });
+  check("grant status clawed_back", g10after?.status === "clawed_back");
+  const debitEvents = await prisma.eventLog.count({
+    where: { shop: SHOP, type: "debit" },
+  });
+  check("EventLog 'debit' written", debitEvents === 1);
+
+  console.log("Test 11: refund AFTER spend (balance < grant) → manual review, no debit");
+  await reset();
+  await prisma.sampleRule.create({
+    data: {
+      shop: SHOP,
+      sampleVariantIds: JSON.stringify(["gid://shopify/ProductVariant/111"]),
+      creditAmount: "349",
+      currency: "INR",
+      expiryDays: 90,
+      targetProductIds: "[]",
+      oneCreditPerCustomer: true,
+    },
+  });
+  await issueCreditForOrder(mockAdmin, SHOP, paidOrder({ id: 8002 }));
+  const g11 = await prisma.creditGrant.findFirst({ where: { shop: SHOP } });
+  mockBalance = 0; // credit already spent
+  const c11 = await clawbackForRefund(mockAdmin, SHOP, {
+    id: 60002,
+    order_id: 8002,
+    refund_line_items: [{ line_item_id: 1 }],
+  });
+  check("manualReview == 1", c11.manualReview === 1);
+  check("clawedBack == 0 (no debit below zero)", c11.clawedBack === 0);
+  const g11after = await prisma.creditGrant.findUnique({ where: { id: g11!.id } });
+  check("grant NOT clawed_back (stays issued)", g11after?.status === "issued");
+  const ci11 = await prisma.customerIndex.findFirst({
+    where: { shop: SHOP, shopifyCustomerId: "gid://shopify/Customer/900" },
+  });
+  check("CustomerIndex.manualReview flagged", ci11?.manualReview === true);
+
+  console.log("Test 12: orders/cancelled → claws back all live grants on order");
+  await reset();
+  await prisma.sampleRule.create({
+    data: {
+      shop: SHOP,
+      sampleVariantIds: JSON.stringify(["gid://shopify/ProductVariant/111"]),
+      creditAmount: "349",
+      currency: "INR",
+      expiryDays: 90,
+      targetProductIds: "[]",
+      oneCreditPerCustomer: true,
+    },
+  });
+  await issueCreditForOrder(mockAdmin, SHOP, paidOrder({ id: 8003 }));
+  mockBalance = 349;
+  const c12 = await clawbackForCancel(mockAdmin, SHOP, { id: 8003 });
+  check("cancel clawedBack == 1", c12.clawedBack === 1);
 
   await reset();
 

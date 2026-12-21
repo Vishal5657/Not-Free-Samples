@@ -4,6 +4,40 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-21 — Session 2 (cont.) — M4 refund clawback (verified offline)
+
+**Guardrail — verified against live 2026-07 schema:**
+`storeCreditAccountDebit(id: ID!, debitInput: { debitAmount: MoneyInput! })` → matches
+spec. Balance read (`customer.storeCreditAccounts.balance`) shape already confirmed valid.
+
+**Done (M4 — refund clawback):**
+- `app/models/clawback.server.ts`:
+  - `getBalance()` reads the customer's INR store-credit balance.
+  - `clawbackGrant()` — if balance covers the grant → `storeCreditAccountDebit`, mark
+    `clawed_back`, log `debit`; if balance < grant (already spent) → **manual-review**
+    (flag `CustomerIndex.manualReview`, log `manual_review`), never debit below zero.
+  - `clawbackForRefund()` (match refunded `line_item_id` → grant by orderLineId) and
+    `clawbackForCancel()` (all live grants on the order).
+- `webhooks.refunds.create` + `webhooks.orders.cancelled` — HMAC + idempotency
+  (ProcessedWebhook: refund id / order id) → clawback; release claim + rethrow on error.
+
+**Verified (green):** `scripts/test-issuance.ts` now **33/33** (adds: refund unspent →
+debit + clawed_back + debit event; refund after spend → manual review, no debit, grant
+stays issued, flag set; orders/cancelled → claws back order grants). `tsc` 0 errors,
+`remix build` 0 errors.
+
+**Money-in / money-out core (M1–M4) is now complete and offline-verified.**
+
+**Not verifiable here:** live clawback (actual refund → balance debited on the store) —
+needs the installed app token.
+
+**Next (new surface — customer-facing, benefits from live testing):** M5 QR deep-link
+(`/r/:token` → sign-in → Wallet), then M6 Wallet extension (Customer Account UI). Good
+point for the human to run `shopify app dev` and validate M1–M4 live before/while M5–M6
+are built.
+
+---
+
 ## 2026-12-21 — Session 2 (cont.) — live validation attempt + M3 guest rescue
 
 **Live validation (user asked): BLOCKED by scope, nothing changed.** Probed
