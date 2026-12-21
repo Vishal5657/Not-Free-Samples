@@ -4,6 +4,51 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-21 — Session 2 — M2 issuance path (verified offline)
+
+**Context recovered:** container was reset; pushed M1 scaffold intact. Reinstalled
+node_modules + Shopify CLI (now v5.2.9). **New this session: a Shopify store is connected
+via MCP — "Avikta Farms" (aviktafarms.com), Development plan, INR, India** — matches the
+target context, and lets us validate/run GraphQL against the real schema.
+
+**Guardrail satisfied — GraphQL verified against live 2026-07 schema:**
+`storeCreditAccountCredit(id: ID!, creditInput: StoreCreditAccountCreditInput!)` →
+`StoreCreditAccountCreditInput { creditAmount: MoneyInput!, expiresAt: DateTime, notify: Boolean }`,
+`MoneyInput { amount: Decimal!, currencyCode: CurrencyCode! }` (INR valid). Return:
+`storeCreditAccountTransaction { id, amount, balanceAfterTransaction, expiresAt, account }`
++ `userErrors { field message }`. All matched the spec.
+
+**Done (M2):**
+- `app/models/issuance.server.ts` — match order line items → SampleRule (by variant GID);
+  issue via `storeCreditAccountCredit(notify:true)`; persist `CreditGrant` + txn id;
+  upsert `CustomerIndex`; write `EventLog`. Guest orders (no customer) → `PendingGrant`
+  (handed to M3). One-credit-per-SKU-per-customer fraud cap enforced.
+- `app/models/token.server.ts` — random + HMAC-signed tokens (grant qrToken now; M5 QR).
+- `app/routes/webhooks.orders.paid.tsx` — HMAC auth + **idempotency via ProcessedWebhook**
+  (atomic `create`, catch P2002 on replay; works on SQLite + Postgres since
+  `createMany skipDuplicates` is unsupported on SQLite).
+- `app/routes/app.rules.tsx` — minimal rule create/delete UI so M2 is testable (full
+  editor is M8).
+- `scripts/test-issuance.ts` — offline harness (mock Admin client + real SQLite).
+
+**Verified (green):** `scripts/test-issuance.ts` 18/18 — issue+persist+event, per-SKU
+dedupe (two of same SKU → one grant), guest → PendingGrant, non-match → nothing,
+different customer same SKU → new grant pools, duplicate webhook claim → P2002 skip.
+Plus `tsc --noEmit` 0 errors, `remix vite:build` 0 errors.
+
+**Not verifiable here (needs the dev store):** the live half of M2's acceptance —
+place+pay a sample order → credit shows on the customer account + native email fires. To
+run it: `shopify app config link && shopify app dev`, create a SampleRule in the app
+(Sample rules page) pointing at a real sample variant GID, then buy that sample as a
+signed-in test customer.
+
+**Next:** M3 — guest-order rescue. `PendingGrant` rows already created on guest paid
+orders; implement `webhooks.customers.create` to match by email → issue the held credit →
+mark resolved. (Then M4 clawback: verify `storeCreditAccountDebit` + `refundCreate`
+`storeCreditRefund` shapes against the schema first.)
+
+---
+
 ## 2026-07-03 — Session 1 (cont.) — M1 scaffold (code side complete & verified)
 
 **Decision:** `shopify app init` requires interactive Partner-account login, and this
