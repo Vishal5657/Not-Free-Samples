@@ -1,0 +1,12 @@
+build/
+node_modules/
+dist/
+.cache/
+public/build/
+
+# Shopify Functions + customer-account UI extensions have their own runtimes
+# (Wasm/Javy, Preact + web components) and toolchains — linted/built by the CLI.
+extensions/
+
+# Offline test + job scripts run under Node (tsx); not part of the app lint surface.
+scripts/

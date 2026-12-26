@@ -15,6 +15,9 @@
     "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint .",
     "prisma": "prisma",
     "typecheck": "tsc --noEmit",
+    "test": "tsx scripts/test-issuance.ts && node scripts/test-anti-loop.mjs",
+    "test:issuance": "tsx scripts/test-issuance.ts",
+    "test:anti-loop": "node scripts/test-anti-loop.mjs",
     "reminders": "tsx scripts/run-reminders.ts"
   },
   "type": "module",

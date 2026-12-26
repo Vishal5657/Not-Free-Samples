@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { randomToken } from "./token.server";
 import { syncCustomerOutstandingFlag } from "./metafields.server";

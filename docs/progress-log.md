@@ -4,6 +4,33 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 (cont.) — M10 hardening + test matrix + deploy docs
+
+**Done (M10 — all milestones M1–M10 now complete):**
+- **Full test matrix** (`docs/test-matrix.md`): every Definition-of-Done item mapped to an
+  offline assertion, native Shopify behavior, or a live-only check, with a live checklist
+  to run once installed.
+- **`npm test`** wired (`test:issuance` 64 + `test:anti-loop` 7 = 71 assertions). Added
+  `test:issuance` / `test:anti-loop` scripts.
+- **README deploy notes**: Postgres switch, `shopify app deploy`, secrets/env,
+  protected-customer-data approval, Wallet editor step, Function metafields, reminders
+  cron + transport swap. Added a **Webhook security** section (HMAC + ProcessedWebhook
+  dedupe + release-and-rethrow-on-failure) and updated repo layout.
+- **Hardening:** confirmed `shopify.app.toml` declares all four domain webhooks
+  (orders/paid, refunds/create, orders/cancelled, customers/create) + least-privilege
+  scopes + api 2026-07. Converted type-only `Prisma` imports to `import type`. Added
+  `.eslintignore` (build/scripts/extensions have their own runtimes) → **lint clean**.
+
+**Final verification (all green):** `npm test` 71/71 · `npm run typecheck` 0 errors ·
+`npm run build` clean · `npm run lint` clean.
+
+**State of the build:** M1–M10 code-complete and offline-verified. The remaining work is
+inherently live: install via `shopify app dev` on Avikta Farms and walk the live checklist
+in `docs/test-matrix.md` (needs Partner login + tunnel, which this sandbox can't do), then
+request protected-customer-data approval and wire the real reminder transport for prod.
+
+---
+
 ## 2026-12-26 — Session 3 (cont.) — M9 expiry reminders
 
 **Done (M9):**
