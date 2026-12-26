@@ -15,9 +15,14 @@ import { TitleBar } from "@shopify/app-bridge-react";
 
 import { authenticate } from "../../shopify.server";
 import { getKpis } from "../../models/analytics.server";
+import { getAccountsUrl, refreshAccountsUrl } from "../../models/accounts.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  // Cache the new customer-accounts root URL once (used for QR deep-links, M5).
+  if (!(await getAccountsUrl(session.shop))) {
+    await refreshAccountsUrl(admin, session.shop);
+  }
   const kpis = await getKpis(session.shop);
   return { kpis };
 };

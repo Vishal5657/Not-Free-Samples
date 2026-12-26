@@ -15,6 +15,7 @@ import {
   clawbackForRefund,
   clawbackForCancel,
 } from "../app/models/clawback.server";
+import { logScan, buildLoginRedirect } from "../app/models/accounts.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
@@ -346,6 +347,49 @@ async function main() {
   mockBalance = 349;
   const c12 = await clawbackForCancel(mockAdmin, SHOP, { id: 8003 });
   check("cancel clawedBack == 1", c12.clawedBack === 1);
+
+  console.log("Test 13: QR scan logging — count increments, first-scan set once");
+  await reset();
+  const qrGrant = await prisma.creditGrant.create({
+    data: {
+      shop: SHOP,
+      shopifyCustomerId: "gid://shopify/Customer/900",
+      orderId: "8100",
+      orderLineId: "1",
+      sampleSku: "SAMPLE-GHEE",
+      amount: "349",
+      currency: "INR",
+      targetProductIds: "[]",
+      qrToken: "qr-test-token-123",
+      status: "issued",
+    },
+  });
+  await logScan({ id: qrGrant.id, shop: SHOP, qrFirstScanAt: qrGrant.qrFirstScanAt });
+  const afterScan1 = await prisma.creditGrant.findUnique({ where: { id: qrGrant.id } });
+  const firstTs = afterScan1?.qrFirstScanAt;
+  await logScan({ id: qrGrant.id, shop: SHOP, qrFirstScanAt: afterScan1!.qrFirstScanAt });
+  const afterScan2 = await prisma.creditGrant.findUnique({ where: { id: qrGrant.id } });
+  check("scanCount == 2", afterScan2?.scanCount === 2);
+  check("qrFirstScanAt set", !!firstTs);
+  check(
+    "qrFirstScanAt unchanged on 2nd scan",
+    afterScan2?.qrFirstScanAt?.getTime() === firstTs?.getTime(),
+  );
+  const scanEvents = await prisma.eventLog.count({
+    where: { shop: SHOP, type: "scan" },
+  });
+  check("two 'scan' events logged", scanEvents === 2);
+
+  console.log("Test 14: login redirect — fallback then cached accounts URL");
+  await prisma.shopSetting.deleteMany({ where: { shop: SHOP } });
+  const fallback = await buildLoginRedirect(SHOP);
+  check("fallback → storefront /account", fallback === `https://${SHOP}/account`);
+  await prisma.shopSetting.create({
+    data: { shop: SHOP, accountsUrl: "https://shopify.com/99/account" },
+  });
+  const cached = await buildLoginRedirect(SHOP);
+  check("uses cached accounts root when present", cached === "https://shopify.com/99/account");
+  await prisma.shopSetting.deleteMany({ where: { shop: SHOP } });
 
   await reset();
 

@@ -122,3 +122,10 @@ model ProcessedWebhook {
   id          String   @id // `${orderId}:${topic}`
   processedAt DateTime @default(now())
 }
+
+// Per-shop cached config (e.g. new customer-accounts root URL for QR deep-links).
+model ShopSetting {
+  shop        String   @id
+  accountsUrl String? // Shop.customerAccountsV2.url (new customer accounts root)
+  updatedAt   DateTime @updatedAt
+}
