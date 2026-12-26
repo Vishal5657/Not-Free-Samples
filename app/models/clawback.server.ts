@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import type { AdminGraphqlClient } from "./issuance.server";
+import { syncCustomerOutstandingFlag } from "./metafields.server";
 
 /**
  * M4 — Refund clawback.
@@ -160,6 +161,8 @@ async function clawbackGrant(
         },
       }),
     ]);
+    // M7: recompute the customer's outstanding flag (may now have none left).
+    await syncCustomerOutstandingFlag(admin, shop, grant.shopifyCustomerId);
     return { grantId: grant.id, result: "clawed_back" };
   } catch (err) {
     return { grantId: grant.id, result: "error", detail: (err as Error).message };

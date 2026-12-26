@@ -18,6 +18,7 @@ import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { formatMoney } from "../models/money.server";
+import { markSampleVariant } from "../models/metafields.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -37,7 +38,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = form.get("intent");
 
@@ -81,6 +82,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       targetProductIds: JSON.stringify(targetIds),
     },
   });
+
+  // M7: mark each sample variant so the anti-loop Function can detect it.
+  for (const gid of variantIds) {
+    await markSampleVariant(admin, gid, true);
+  }
   return { ok: true };
 };
 

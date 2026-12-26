@@ -36,6 +36,8 @@ const mockAdmin: AdminGraphqlClient = {
           },
         },
       };
+    } else if (q.includes("metafieldsSet") || q.includes("SetFlag")) {
+      data = { metafieldsSet: { metafields: [{ id: "gid://shopify/Metafield/1" }], userErrors: [] } };
     } else if (q.includes("storeCreditAccountDebit")) {
       data = {
         storeCreditAccountDebit: {

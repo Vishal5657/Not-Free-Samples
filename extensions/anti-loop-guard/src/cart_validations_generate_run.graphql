@@ -1,0 +1,25 @@
+query CartValidationsGenerateRunInput {
+  buyerJourney {
+    step
+  }
+  cart {
+    buyerIdentity {
+      customer {
+        outstanding: metafield(namespace: "$app", key: "outstanding_sample_credit") {
+          value
+        }
+      }
+    }
+    lines {
+      quantity
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          isSample: metafield(namespace: "$app", key: "is_sample") {
+            value
+          }
+        }
+      }
+    }
+  }
+}

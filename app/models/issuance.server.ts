@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { randomToken } from "./token.server";
+import { syncCustomerOutstandingFlag } from "./metafields.server";
 
 /**
  * M2 — Issuance path.
@@ -175,6 +176,10 @@ export async function creditCustomer(
         }),
       },
     });
+
+    // M7: customer now holds an unredeemed sample credit → set anti-loop flag.
+    await syncCustomerOutstandingFlag(admin, shop, p.custGid);
+
     return { ok: true, grantId: grant.id };
   } catch (err) {
     return { ok: false, error: `Credit threw for ${p.sampleSku}: ${(err as Error).message}` };

@@ -4,6 +4,44 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 (cont.) — M7 anti-loop guard (Function + metafields)
+
+**Key architectural constraint:** Shopify Functions are sandboxed — no DB, no network.
+So the Function can't query our DB; instead it reads two **app-owned metafields** our
+Remix backend maintains, and we maintain them on every state change.
+
+**Done (M7):**
+- `extensions/anti-loop-guard/` — cart-checkout-validation Function (JS), target
+  `cart.validations.generate.run`, export `cartValidationsGenerateRun`. Input query reads
+  `cart.buyerIdentity.customer` metafield `$app:outstanding_sample_credit` and each line's
+  `ProductVariant` metafield `$app:is_sample`. Blocks (validationAdd error, friendly
+  message) only when the cart has a sample AND the buyer has outstanding sample credit;
+  allows full-size-only carts (spending the credit is the goal) and buyers with no credit.
+- `app/models/metafields.server.ts` — `markSampleVariant`, `setCustomerOutstandingFlag`,
+  `syncCustomerOutstandingFlag` (recompute from live grant count). `metafieldsSet` verified
+  against the live 2026-07 schema.
+- Wiring: issuance (`creditCustomer`) sets the customer flag true; clawback re-syncs it
+  (may clear when none left); the rules editor marks each sample variant `is_sample=true`.
+
+**Verified (green):** new `scripts/test-anti-loop.mjs` **7/7** (blocks sample+outstanding,
+blocks mixed cart, blocks at completion; allows full-size-only, allows no-credit, allows
+no-customer, allows non-checkout step). Regression `test-issuance.ts` still **39/39**.
+`tsc` + `remix build` clean; Function JS imports/parses as valid ESM.
+
+**Not verifiable here / notes:**
+- Wasm build + live checkout block need `shopify app dev` (CLI blocked here). Function
+  field availability (`cart.buyerIdentity.customer`, variant metafield) is confirmed by
+  CLI typegen at dev time; pattern matches current function docs.
+- Variants aren't un-marked on rule delete (a variant may belong to another rule) — noted
+  as acceptable; a sweep can be added in M8 if needed.
+- The spec's simpler fallback (1 sample/customer/product) is effectively subsumed: the
+  guard already enforces "one unredeemed sample at a time."
+
+**Next:** M8 — merchant dashboard (KPIs, grants table, manual-review queue, rules editor
+polish, manual issue/debit with reasons, never-redeemed CSV export).
+
+---
+
 ## 2026-12-26 — Session 3 — M5 QR deep-link + M6 Wallet extensions
 
 **M5 — QR service (done, 39/39 offline tests):**

@@ -1,0 +1,22 @@
+api_version = "2026-07"
+
+# M7 — Anti-loop guard (cart-checkout-validation Function).
+# Blocks checkout when the cart contains a sample variant AND the buyer already
+# holds an unredeemed sample credit. Both facts are read from app-owned
+# metafields the Remix backend maintains (Functions are sandboxed — no DB):
+#   - variant  $app:is_sample
+#   - customer $app:outstanding_sample_credit
+
+[[extensions]]
+name = "Anti-loop guard"
+handle = "anti-loop-guard"
+type = "function"
+
+  [[extensions.targeting]]
+  target = "cart.validations.generate.run"
+  input_query = "src/cart_validations_generate_run.graphql"
+  export = "cartValidationsGenerateRun"
+
+  [extensions.build]
+  command = ""
+  watch = [ "src/**/*.js", "src/**/*.graphql" ]
