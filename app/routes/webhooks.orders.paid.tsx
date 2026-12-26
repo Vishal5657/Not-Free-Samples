@@ -4,6 +4,7 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import {
   issueCreditForOrder,
+  attributeRedemption,
   type OrdersPaidPayload,
 } from "../models/issuance.server";
 
@@ -35,9 +36,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   try {
     const result = await issueCreditForOrder(admin, shop, order);
+    // Approximate redemption attribution when this order spent store credit.
+    const redemption = await attributeRedemption(admin, shop, order);
     console.log(
       `orders/paid ${order.id} on ${shop}: issued=${result.issued} ` +
-        `skipped=${result.skipped} pending=${result.pending} errors=${result.errors.length}`,
+        `skipped=${result.skipped} pending=${result.pending} ` +
+        `redeemed=${redemption.redeemed} errors=${result.errors.length}`,
     );
     if (result.errors.length > 0) {
       console.error(`Issuance errors for ${order.id}:`, result.errors);

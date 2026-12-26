@@ -36,9 +36,17 @@ export async function getKpis(shop: string): Promise<Kpis> {
       ? Math.round((redeemedGrants.length / grants.length) * 100)
       : 0;
 
-  // Days-to-redeem needs a redemption timestamp we don't persist yet; wired in M8
-  // once redemption attribution (orders/paid store-credit detection) lands.
-  const avgDaysToRedeem = "—";
+  // Average days from issue → redeem, over grants with a redemption timestamp.
+  const withRedeem = redeemedGrants.filter((g) => g.redeemedAt !== null);
+  let avgDaysToRedeem = "—";
+  if (withRedeem.length > 0) {
+    const totalDays = withRedeem.reduce(
+      (sum, g) =>
+        sum + (g.redeemedAt!.getTime() - g.issuedAt.getTime()) / DAY_MS,
+      0,
+    );
+    avgDaysToRedeem = (totalDays / withRedeem.length).toFixed(1);
+  }
 
   const now = Date.now();
   const in30d = new Date(now + 30 * DAY_MS);

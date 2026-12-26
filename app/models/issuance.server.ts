@@ -50,6 +50,7 @@ export interface OrdersPaidPayload {
   email?: string | null;
   customer?: WebhookCustomer | null;
   line_items?: WebhookLineItem[];
+  payment_gateway_names?: string[];
 }
 
 // Admin GraphQL client surface we use (from authenticate.webhook / admin).
@@ -316,6 +317,50 @@ export async function issueCreditForOrder(
   }
 
   return result;
+}
+
+/**
+ * Detect whether a paid order used store credit (approximate, from the REST
+ * payload's gateway names) and, if so, attribute it to the customer's
+ * soonest-expiring open grant (FIFO) — marking it redeemed. V1 approximation
+ * per the spec; reconcile against Shopify's native store-credit report.
+ */
+export async function attributeRedemption(
+  admin: AdminGraphqlClient | undefined,
+  shop: string,
+  payload: OrdersPaidPayload,
+): Promise<{ redeemed: number }> {
+  const gateways = (payload.payment_gateway_names ?? []).map((g) =>
+    g.toLowerCase(),
+  );
+  const usedStoreCredit = gateways.some(
+    (g) => g.includes("store credit") || g.includes("store_credit"),
+  );
+  const custGid = payload.customer ? customerGid(payload.customer) : null;
+  if (!usedStoreCredit || !custGid) return { redeemed: 0 };
+
+  // FIFO: soonest-expiring open grant first (matches Shopify's spend order).
+  const open = await prisma.creditGrant.findFirst({
+    where: { shop, shopifyCustomerId: custGid, status: "issued" },
+    orderBy: [{ expiresAt: "asc" }, { issuedAt: "asc" }],
+  });
+  if (!open) return { redeemed: 0 };
+
+  await prisma.creditGrant.update({
+    where: { id: open.id },
+    data: { status: "redeemed", redeemedAt: new Date() },
+  });
+  await prisma.eventLog.create({
+    data: {
+      shop,
+      type: "redeem",
+      actor: "system",
+      payload: JSON.stringify({ orderId: String(payload.id), grantId: open.id }),
+    },
+  });
+  // Outstanding flag may now be cleared.
+  if (admin) await syncCustomerOutstandingFlag(admin, shop, custGid);
+  return { redeemed: 1 };
 }
 
 export interface RescueResult {

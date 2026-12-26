@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import {
   issueCreditForOrder,
   resolvePendingGrants,
+  attributeRedemption,
   type AdminGraphqlClient,
   type OrdersPaidPayload,
 } from "../app/models/issuance.server";
@@ -16,6 +17,8 @@ import {
   clawbackForCancel,
 } from "../app/models/clawback.server";
 import { logScan, buildLoginRedirect } from "../app/models/accounts.server";
+import { manualIssue, manualDebit } from "../app/models/manual.server";
+import { getKpis } from "../app/models/analytics.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
@@ -392,6 +395,129 @@ async function main() {
   const cached = await buildLoginRedirect(SHOP);
   check("uses cached accounts root when present", cached === "https://shopify.com/99/account");
   await prisma.shopSetting.deleteMany({ where: { shop: SHOP } });
+
+  console.log("Test 15: redemption attribution — store-credit order marks a grant redeemed");
+  await reset();
+  await prisma.sampleRule.create({
+    data: {
+      shop: SHOP,
+      sampleVariantIds: JSON.stringify(["gid://shopify/ProductVariant/111"]),
+      creditAmount: "349",
+      currency: "INR",
+      expiryDays: 90,
+      targetProductIds: "[]",
+      oneCreditPerCustomer: true,
+    },
+  });
+  await issueCreditForOrder(mockAdmin, SHOP, paidOrder({ id: 8500 }));
+  const red15 = await attributeRedemption(mockAdmin, SHOP, {
+    id: 8501,
+    customer: { admin_graphql_api_id: "gid://shopify/Customer/900" },
+    payment_gateway_names: ["shopify_store_credit", "bogus"],
+    line_items: [{ id: 2, variant_id: 999, sku: "FULL-SIZE", quantity: 1 }],
+  });
+  check("redeemed == 1", red15.redeemed === 1);
+  const redGrant = await prisma.creditGrant.findFirst({
+    where: { shop: SHOP, status: "redeemed" },
+  });
+  check("grant marked redeemed", !!redGrant);
+  check("redeemedAt set", !!redGrant?.redeemedAt);
+
+  console.log("Test 16: no store credit used → no redemption");
+  await reset();
+  await prisma.creditGrant.create({
+    data: {
+      shop: SHOP,
+      shopifyCustomerId: "gid://shopify/Customer/900",
+      orderId: "1",
+      orderLineId: "1",
+      sampleSku: "SAMPLE-GHEE",
+      amount: "349",
+      currency: "INR",
+      targetProductIds: "[]",
+      qrToken: "t16",
+      status: "issued",
+    },
+  });
+  const red16 = await attributeRedemption(mockAdmin, SHOP, {
+    id: 8600,
+    customer: { admin_graphql_api_id: "gid://shopify/Customer/900" },
+    payment_gateway_names: ["razorpay"],
+    line_items: [],
+  });
+  check("redeemed == 0 (no store credit)", red16.redeemed === 0);
+
+  console.log("Test 17: manual issue → grant + manual_adjust event");
+  await reset();
+  const mi = await manualIssue(mockAdmin, SHOP, {
+    customerGid: "gid://shopify/Customer/777",
+    amount: "100",
+    reason: "goodwill",
+    actor: "merchant",
+  });
+  check("manual issue ok", mi.ok === true);
+  const manualGrant = await prisma.creditGrant.findFirst({
+    where: { shop: SHOP, shopifyCustomerId: "gid://shopify/Customer/777" },
+  });
+  check("manual grant created", !!manualGrant);
+  const miEvent = await prisma.eventLog.findFirst({
+    where: { shop: SHOP, type: "manual_adjust" },
+  });
+  check("manual_adjust event logged with reason", !!miEvent && miEvent.payload.includes("goodwill"));
+
+  console.log("Test 18: manual debit → manual_adjust (debit) event");
+  const md = await manualDebit(mockAdmin, SHOP, {
+    customerGid: "gid://shopify/Customer/777",
+    amount: "50",
+    reason: "correction",
+    actor: "merchant",
+  });
+  check("manual debit ok", md.ok === true);
+  const debitEvent = await prisma.eventLog.findFirst({
+    where: { shop: SHOP, type: "manual_adjust", payload: { contains: "debit" } },
+  });
+  check("manual debit event logged", !!debitEvent);
+
+  console.log("Test 19: KPIs compute from real grants (incl. avg days-to-redeem)");
+  await reset();
+  const issuedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+  await prisma.creditGrant.create({
+    data: {
+      shop: SHOP,
+      shopifyCustomerId: "gid://shopify/Customer/900",
+      orderId: "1",
+      orderLineId: "1",
+      sampleSku: "SAMPLE-GHEE",
+      amount: "349",
+      currency: "INR",
+      targetProductIds: "[]",
+      qrToken: "k19a",
+      status: "redeemed",
+      issuedAt,
+      redeemedAt: new Date(),
+    },
+  });
+  await prisma.creditGrant.create({
+    data: {
+      shop: SHOP,
+      shopifyCustomerId: "gid://shopify/Customer/901",
+      orderId: "2",
+      orderLineId: "1",
+      sampleSku: "SAMPLE-HONEY",
+      amount: "199",
+      currency: "INR",
+      targetProductIds: "[]",
+      qrToken: "k19b",
+      status: "issued",
+      issuedAt: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
+    },
+  });
+  const kpis = await getKpis(SHOP);
+  check("issuedCount == 2", kpis.issuedCount === 2);
+  check("redeemedCount == 1", kpis.redeemedCount === 1);
+  check("redemptionRate == 50", kpis.redemptionRate === 50);
+  check("avgDaysToRedeem ~10", kpis.avgDaysToRedeem === "10.0");
+  check("neverRedeemed counts the 25d-old issued grant", kpis.neverRedeemedCount === 1);
 
   await reset();
 

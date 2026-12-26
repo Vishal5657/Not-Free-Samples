@@ -25,6 +25,7 @@ export default function App() {
         </Link>
         <Link to="/app/grants">Grants</Link>
         <Link to="/app/rules">Sample rules</Link>
+        <Link to="/app/manual">Manual adjust</Link>
         <Link to="/app/review">Manual review</Link>
       </NavMenu>
       <Outlet />

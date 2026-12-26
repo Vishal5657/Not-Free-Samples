@@ -65,6 +65,7 @@ model CreditGrant {
   status                     String    @default("issued") // issued|clawed_back|expired|redeemed
   issuedAt                   DateTime  @default(now())
   expiresAt                  DateTime?
+  redeemedAt                 DateTime?
 
   @@index([shop])
   @@index([shopifyCustomerId])

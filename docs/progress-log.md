@@ -4,6 +4,41 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 (cont.) — M8 merchant dashboard
+
+**Done (M8):**
+- **Redemption attribution (makes KPIs real):** added `CreditGrant.redeemedAt` (migration);
+  `attributeRedemption()` in issuance detects store-credit use from the order's
+  `payment_gateway_names` and marks the customer's soonest-expiring open grant `redeemed`
+  (FIFO, V1 approximation per spec) + logs `redeem` + re-syncs the outstanding flag; called
+  from `orders/paid`.
+- **KPIs** (`analytics.server`): issued ₹/count, redeemed ₹/count/%, **avg days-to-redeem**
+  now computed from `redeemedAt`, expiring ≤30d, never-redeemed >21d.
+- **Grants table** (`app.grants`): filter by status (ChoiceList) + SKU (search), shows
+  redeemed date + scan count, status tone badges, CSV link, link to manual tools.
+- **Never-redeemed CSV export** (`app.export.never-redeemed`): downloads issued grants
+  >21d old as CSV (the retargeting asset) with proper escaping + Content-Disposition.
+- **Manual review queue** (`app.review`): lists flagged customers with their grants +
+  Resolve action (clears flag, logs `manual_adjust`).
+- **Manual issue/debit** (`app.manual` + `manual.server`): merchant issues or debits store
+  credit with a reason code; every action logged as `manual_adjust` with actor + reason.
+  Mutations server-side only.
+- Nav: added "Manual adjust"; home KPI strip already wired (M1) now shows real numbers.
+
+**Verified (green):** `test-issuance.ts` **53/53** (adds redemption attribution hit/miss,
+manual issue + debit with reason logging, KPI computation incl. avg-days-to-redeem and
+never-redeemed>21d). `test-anti-loop.mjs` 7/7. `tsc` + `remix build` clean.
+
+**Notes:** redemption attribution is approximate (gateway-name heuristic + FIFO to one
+grant per store-credit order) — reconcile against Shopify's native store-credit report, as
+the spec allows for V1. CSV download and all dashboard reads are live-testable once the app
+is installed.
+
+**Milestones M1–M8 complete.** Remaining: M9 reminders (scheduled job + WhatsApp stub),
+M10 hardening + full test matrix + README deploy notes.
+
+---
+
 ## 2026-12-26 — Session 3 (cont.) — M7 anti-loop guard (Function + metafields)
 
 **Key architectural constraint:** Shopify Functions are sandboxed — no DB, no network.
