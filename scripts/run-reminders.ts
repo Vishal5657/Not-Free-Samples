@@ -1,16 +1,33 @@
 /**
- * Dev entrypoint for the reminders job (M9).
- * Run with: npm run reminders
- * In prod, schedule this (cron/worker) and set REMINDER_CHANNEL appropriately.
+ * M9 — Reminder job runner (dev cron/worker entry point).
+ * Runs expiry + never-redeemed reminders for every installed shop using the
+ * console sender. In prod, schedule this (cron) and swap in a real sender via
+ * createTransportSender(firebaseWhatsAppTransport).
+ *
+ * Run: npx tsx scripts/run-reminders.ts
  */
-import { runReminders } from "../app/models/reminders.server";
+import prisma from "../app/db.server";
+import { runReminders, consoleSender } from "../app/models/reminders.server";
 
-runReminders()
-  .then((r) => {
-    console.log(`Reminders dispatched: ${r.sent}`);
-    process.exit(0);
-  })
+async function main() {
+  const sessions = await prisma.session.findMany({ select: { shop: true } });
+  const shops = [...new Set(sessions.map((s) => s.shop))];
+  if (shops.length === 0) {
+    console.log("No installed shops found.");
+    return;
+  }
+  for (const shop of shops) {
+    const r = await runReminders(shop, consoleSender);
+    console.log(
+      `reminders ${shop}: sent=${r.sent} skipped=${r.skipped} errors=${r.errors} ` +
+        `(30d=${r.byKind.expiry_30} 7d=${r.byKind.expiry_7} nr21=${r.byKind.never_redeemed_21})`,
+    );
+  }
+}
+
+main()
   .catch((err) => {
-    console.error("Reminder job failed:", err);
-    process.exit(1);
-  });
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

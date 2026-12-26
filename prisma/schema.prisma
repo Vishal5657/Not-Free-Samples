@@ -130,3 +130,16 @@ model ShopSetting {
   accountsUrl String? // Shop.customerAccountsV2.url (new customer accounts root)
   updatedAt   DateTime @updatedAt
 }
+
+// M9 — one reminder per (grant, kind), ever. Prevents duplicate sends.
+model ReminderSend {
+  id      String   @id @default(cuid())
+  shop    String
+  grantId String
+  kind    String // expiry_30 | expiry_7 | never_redeemed_21
+  channel String // email | whatsapp | console
+  sentAt  DateTime @default(now())
+
+  @@unique([grantId, kind])
+  @@index([shop])
+}

@@ -4,6 +4,36 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 (cont.) — M9 expiry reminders
+
+**Done (M9):**
+- `ReminderSend` model + migration — unique `(grantId, kind)` enforces **one reminder per
+  grant per kind, ever** (satisfies "no double-send").
+- `app/models/reminders.server.ts`:
+  - `selectDueReminders()` — non-overlapping windows: `expiry_7` (≤7d to expiry),
+    `expiry_30` (7–30d), `never_redeemed_21` (issued >21d ago, independent of expiry).
+  - `runReminders()` — atomic claim (create → P2002 skip), send, log `reminder_sent`;
+    **releases the claim on send failure so the next run retries**.
+  - Pluggable delivery: `consoleSender` (dev default) + a `MessageTransport` interface and
+    `createTransportSender()` — the **WhatsApp/Firebase send-path drops in here** without
+    touching selection/idempotency (email/WhatsApp = transport's job). Reminders only;
+    expiry *enforcement* stays native (FIFO).
+- `scripts/run-reminders.ts` — cron/worker entry: runs every installed shop with the
+  console sender.
+
+**Verified (green):** `test-issuance.ts` **64/64** (adds: window selection for all three
+kinds + far/fresh excluded; send-once-then-idempotent with sender-call count and
+`reminder_sent` events; failed send releases claim → retry succeeds). `tsc` + `remix
+build` clean; runner smoke-runs.
+
+**Prod wiring note:** schedule `scripts/run-reminders.ts` (cron) and pass
+`createTransportSender(firebaseWhatsAppTransport)`; a background job needs an offline
+session + Admin client per shop to resolve customer email/phone from the customer GID.
+
+**Next:** M10 — hardening, full test-matrix doc, README deploy notes.
+
+---
+
 ## 2026-12-26 — Session 3 (cont.) — M8 merchant dashboard
 
 **Done (M8):**

@@ -19,6 +19,10 @@ import {
 import { logScan, buildLoginRedirect } from "../app/models/accounts.server";
 import { manualIssue, manualDebit } from "../app/models/manual.server";
 import { getKpis } from "../app/models/analytics.server";
+import {
+  runReminders,
+  selectDueReminders,
+} from "../app/models/reminders.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
@@ -92,6 +96,8 @@ async function reset() {
   await prisma.sampleRule.deleteMany({ where: { shop: SHOP } });
   await prisma.customerIndex.deleteMany({ where: { shop: SHOP } });
   await prisma.eventLog.deleteMany({ where: { shop: SHOP } });
+  await prisma.reminderSend.deleteMany({ where: { shop: SHOP } });
+  await prisma.shopSetting.deleteMany({ where: { shop: SHOP } });
 }
 
 function paidOrder(over: Partial<OrdersPaidPayload> = {}): OrdersPaidPayload {
@@ -518,6 +524,78 @@ async function main() {
   check("redemptionRate == 50", kpis.redemptionRate === 50);
   check("avgDaysToRedeem ~10", kpis.avgDaysToRedeem === "10.0");
   check("neverRedeemed counts the 25d-old issued grant", kpis.neverRedeemedCount === 1);
+
+  console.log("Test 20: reminder selection picks correct kinds by date windows");
+  await reset();
+  const mkGrant = (token: string, overrides: Record<string, unknown>) =>
+    prisma.creditGrant.create({
+      data: {
+        shop: SHOP,
+        shopifyCustomerId: "gid://shopify/Customer/900",
+        orderId: "1",
+        orderLineId: token,
+        sampleSku: "SAMPLE-GHEE",
+        amount: "349",
+        currency: "INR",
+        targetProductIds: "[]",
+        qrToken: token,
+        status: "issued",
+        ...overrides,
+      },
+    });
+  const day = 24 * 60 * 60 * 1000;
+  await mkGrant("r7", { expiresAt: new Date(Date.now() + 3 * day) }); // expiry_7
+  await mkGrant("r30", { expiresAt: new Date(Date.now() + 20 * day) }); // expiry_30
+  const rfar = await mkGrant("rfar", { expiresAt: new Date(Date.now() + 60 * day) }); // none
+  await mkGrant("rold", {
+    expiresAt: new Date(Date.now() + 60 * day),
+    issuedAt: new Date(Date.now() - 25 * day),
+  }); // never_redeemed_21 (far expiry, old issue)
+  const due = await selectDueReminders(SHOP);
+  const kinds = due.map((d) => d.kind).sort();
+  check("expiry_7 selected", kinds.includes("expiry_7"));
+  check("expiry_30 selected", kinds.includes("expiry_30"));
+  check("never_redeemed_21 selected", kinds.includes("never_redeemed_21"));
+  check(
+    "far-future, fresh grant yields no reminder",
+    !due.some((d) => d.grant.id === rfar.id),
+  );
+
+  console.log("Test 21: runReminders sends once then is idempotent");
+  let sentCalls = 0;
+  const countingSender = {
+    async send() {
+      sentCalls += 1;
+      return { ok: true, channel: "console" };
+    },
+  };
+  const run1 = await runReminders(SHOP, countingSender);
+  const run2 = await runReminders(SHOP, countingSender);
+  check("first run sent > 0", run1.sent > 0);
+  check("second run sent == 0 (idempotent)", run2.sent === 0);
+  check("second run skipped all", run2.skipped === run1.sent);
+  check("sender called only on first run", sentCalls === run1.sent);
+  const reminderEvents = await prisma.eventLog.count({
+    where: { shop: SHOP, type: "reminder_sent" },
+  });
+  check("reminder_sent events == first run sent", reminderEvents === run1.sent);
+
+  console.log("Test 22: failed send releases the claim for retry");
+  await prisma.reminderSend.deleteMany({ where: { shop: SHOP } });
+  let failFirst = true;
+  const flakySender = {
+    async send() {
+      if (failFirst) {
+        failFirst = false;
+        return { ok: false, channel: "email" };
+      }
+      return { ok: true, channel: "email" };
+    },
+  };
+  const runA = await runReminders(SHOP, flakySender);
+  check("one error recorded on failure", runA.errors >= 1);
+  const runB = await runReminders(SHOP, flakySender);
+  check("retry succeeds after earlier failure", runB.sent >= 1);
 
   await reset();
 

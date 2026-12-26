@@ -1,109 +1,202 @@
+import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 
 /**
- * Clean send-path interface for expiry reminders (M9).
- * Prod plugs the existing Firebase/WhatsApp send-path in behind this interface;
- * dev uses the console channel. We do NOT build WhatsApp here.
+ * M9 — Expiry reminders.
+ * A scheduled job selects grants that are expiring soon or long-unredeemed and
+ * sends one reminder per (grant, kind), ever (idempotent via ReminderSend).
+ *
+ * Delivery is pluggable. In dev we log via `consoleSender`. In prod, a clean
+ * `MessageTransport` interface lets the existing Firebase/WhatsApp (or email)
+ * send-path drop in without touching selection/idempotency logic.
+ *
+ * NOTE: expiry ENFORCEMENT is native to Shopify (FIFO) — this job is reminders
+ * only (see docs/platform-constraints.md §5).
  */
-export interface ReminderMessage {
-  shop: string;
-  shopifyCustomerId: string;
-  grantId: string;
-  kind: "expiring_30d" | "expiring_7d" | "never_redeemed_21d";
-  amount: string;
-  expiresAt: Date | null;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ReminderKind = "expiry_30" | "expiry_7" | "never_redeemed_21";
+
+export interface DueReminder {
+  grant: {
+    id: string;
+    shop: string;
+    shopifyCustomerId: string;
+    sampleSku: string;
+    amount: Prisma.Decimal;
+    currency: string;
+    expiresAt: Date | null;
+    issuedAt: Date;
+  };
+  kind: ReminderKind;
 }
+
+export interface ReminderPayload extends DueReminder {}
 
 export interface ReminderSender {
-  send(message: ReminderMessage): Promise<void>;
+  /** Deliver one reminder. Returns the channel used, or ok:false to retry later. */
+  send(p: ReminderPayload): Promise<{ ok: boolean; channel: string }>;
 }
 
-/** Default dev sender: logs to console. */
+/** Dev default: log the reminder instead of sending. */
 export const consoleSender: ReminderSender = {
-  async send(message) {
+  async send({ grant, kind }) {
     console.log(
-      `[reminder:${message.kind}] shop=${message.shop} customer=${message.shopifyCustomerId} grant=${message.grantId} amount=${message.amount}`,
+      `[reminder:${kind}] shop=${grant.shop} customer=${grant.shopifyCustomerId} ` +
+        `${grant.currency} ${grant.amount.toString()} expires=${grant.expiresAt?.toISOString() ?? "—"}`,
     );
+    return { ok: true, channel: "console" };
   },
 };
 
 /**
- * Firebase/WhatsApp sender — interface stub only (spec §11: leave a clean
- * interface, don't build the integration in V1). Wire the real send-path here.
+ * Transport interface for the real send-path (Firebase/WhatsApp/email). Left as
+ * a stub to wire later — selection + idempotency above are transport-agnostic.
  */
-export const whatsappSender: ReminderSender = {
-  async send() {
-    throw new Error(
-      "WhatsApp send-path not implemented in V1 — set REMINDER_CHANNEL=console or email.",
-    );
-  },
-};
-
-export function getSender(channel = process.env.REMINDER_CHANNEL): ReminderSender {
-  switch (channel) {
-    case "whatsapp":
-      return whatsappSender;
-    case "console":
-    case "email":
-    default:
-      return consoleSender;
-  }
+export interface MessageTransport {
+  sendMessage(args: {
+    to: string; // resolved recipient (email / phone) — resolution is the transport's job
+    template: ReminderKind;
+    vars: Record<string, string>;
+  }): Promise<void>;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Wrap a MessageTransport as a ReminderSender. The transport resolves the
+ * recipient (email/phone) from the customer id out of band.
+ */
+export function createTransportSender(
+  transport: MessageTransport,
+  channel: string,
+): ReminderSender {
+  return {
+    async send({ grant, kind }) {
+      try {
+        await transport.sendMessage({
+          to: grant.shopifyCustomerId,
+          template: kind,
+          vars: {
+            amount: grant.amount.toString(),
+            currency: grant.currency,
+            sku: grant.sampleSku,
+            expiresAt: grant.expiresAt?.toISOString() ?? "",
+          },
+        });
+        return { ok: true, channel };
+      } catch (err) {
+        console.error(`reminder transport failed (${kind}):`, err);
+        return { ok: false, channel };
+      }
+    },
+  };
+}
 
-/** Select grants due a reminder and dispatch, idempotently (no double-send/day). */
-export async function runReminders(sender: ReminderSender = getSender()) {
-  const now = Date.now();
-  const grants = await prisma.creditGrant.findMany({
-    where: { status: "issued" },
+/** Select grants due for a reminder (non-overlapping expiry windows). */
+export async function selectDueReminders(
+  shop: string,
+  now = Date.now(),
+): Promise<DueReminder[]> {
+  const issued = await prisma.creditGrant.findMany({
+    where: { shop, status: "issued" },
   });
 
-  const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
-  let sent = 0;
+  const in7d = now + 7 * DAY_MS;
+  const in30d = now + 30 * DAY_MS;
+  const day21 = now - 21 * DAY_MS;
+  const due: DueReminder[] = [];
 
-  for (const g of grants) {
-    let kind: ReminderMessage["kind"] | null = null;
+  for (const g of issued) {
     if (g.expiresAt) {
-      const daysLeft = Math.ceil((g.expiresAt.getTime() - now) / DAY_MS);
-      if (daysLeft === 30) kind = "expiring_30d";
-      else if (daysLeft === 7) kind = "expiring_7d";
+      const t = g.expiresAt.getTime();
+      if (t > now && t <= in7d) {
+        due.push({ grant: g, kind: "expiry_7" });
+      } else if (t > in7d && t <= in30d) {
+        due.push({ grant: g, kind: "expiry_30" });
+      }
     }
-    if (!kind) {
-      const daysOld = Math.floor((now - g.issuedAt.getTime()) / DAY_MS);
-      if (daysOld === 21) kind = "never_redeemed_21d";
+    // Long-unredeemed nudge (independent of expiry).
+    if (g.issuedAt.getTime() <= day21) {
+      due.push({ grant: g, kind: "never_redeemed_21" });
     }
-    if (!kind) continue;
+  }
+  return due;
+}
 
-    // Idempotency: skip if we already logged this reminder kind for this grant today.
-    const already = await prisma.eventLog.findFirst({
-      where: {
-        shop: g.shop,
-        type: "reminder_sent",
-        createdAt: { gte: startOfToday },
-        payload: { contains: `"grantId":"${g.id}"` },
-      },
-    });
-    if (already) continue;
+export interface ReminderRunResult {
+  sent: number;
+  skipped: number;
+  errors: number;
+  byKind: Record<ReminderKind, number>;
+}
 
-    await sender.send({
-      shop: g.shop,
-      shopifyCustomerId: g.shopifyCustomerId,
-      grantId: g.id,
-      kind,
-      amount: g.amount.toString(),
-      expiresAt: g.expiresAt,
+/**
+ * Run reminders for a shop. Idempotent: one send per (grant, kind) ever. On a
+ * send failure the claim is released so the next run retries.
+ */
+export async function runReminders(
+  shop: string,
+  sender: ReminderSender = consoleSender,
+  now = Date.now(),
+): Promise<ReminderRunResult> {
+  const due = await selectDueReminders(shop, now);
+  const result: ReminderRunResult = {
+    sent: 0,
+    skipped: 0,
+    errors: 0,
+    byKind: { expiry_30: 0, expiry_7: 0, never_redeemed_21: 0 },
+  };
+
+  for (const item of due) {
+    // Claim (grant, kind) atomically; a replay hits the unique constraint.
+    let claimed = false;
+    try {
+      await prisma.reminderSend.create({
+        data: { shop, grantId: item.grant.id, kind: item.kind, channel: "pending" },
+      });
+      claimed = true;
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        result.skipped += 1;
+        continue;
+      }
+      throw err;
+    }
+
+    if (!claimed) continue;
+
+    const res = await sender.send(item);
+    if (!res.ok) {
+      // Release the claim so a later run retries.
+      await prisma.reminderSend
+        .deleteMany({ where: { grantId: item.grant.id, kind: item.kind } })
+        .catch(() => {});
+      result.errors += 1;
+      continue;
+    }
+
+    await prisma.reminderSend.updateMany({
+      where: { grantId: item.grant.id, kind: item.kind },
+      data: { channel: res.channel },
     });
     await prisma.eventLog.create({
       data: {
-        shop: g.shop,
+        shop,
         type: "reminder_sent",
         actor: "system",
-        payload: JSON.stringify({ grantId: g.id, kind }),
+        payload: JSON.stringify({
+          grantId: item.grant.id,
+          kind: item.kind,
+          channel: res.channel,
+        }),
       },
     });
-    sent += 1;
+    result.sent += 1;
+    result.byKind[item.kind] += 1;
   }
 
-  return { sent };
+  return result;
 }
