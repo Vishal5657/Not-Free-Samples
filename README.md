@@ -63,3 +63,15 @@ prisma/schema.prisma      data model (§6)
 scripts/run-reminders.ts  reminders entrypoint
 docs/                     seven-file project context (source of truth)
 ```
+
+## Customer-account Wallet (M6) — merchant setup step
+
+The Wallet is delivered by two customer-account UI extensions in `extensions/`:
+`credit-wallet` (full-page) and `credit-wallet-profile` (profile block). After
+`shopify app deploy`, a merchant must **add the full-page Wallet in the checkout &
+accounts editor** (Settings → Checkout → Customer accounts editor → add the page) — the
+page does not load until it's added, even if something links to it. The profile block
+appears automatically on the account profile and links to the Wallet.
+
+Reading store-credit balances from the extension requires **protected customer data
+access** to be approved for the app before it can go live.

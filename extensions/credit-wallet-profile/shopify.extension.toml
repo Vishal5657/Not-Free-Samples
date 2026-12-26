@@ -1,0 +1,17 @@
+api_version = "2026-07"
+
+# M6 — Profile block (customer-account.profile.block.render).
+# Separate extension from the full-page Wallet because a full-page target
+# cannot coexist with other targets in the same extension.
+
+[[extensions]]
+type = "ui_extension"
+name = "Credit Wallet card"
+handle = "credit-wallet-profile"
+
+[[extensions.targeting]]
+target = "customer-account.profile.block.render"
+module = "./src/ProfileBlock.jsx"
+
+[extensions.capabilities]
+api_access = true

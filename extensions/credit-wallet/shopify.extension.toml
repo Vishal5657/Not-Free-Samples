@@ -1,0 +1,20 @@
+api_version = "2026-07"
+
+# M6 — Full-page Wallet (customer-account.page.render).
+# A full-page target cannot coexist with other targets, so the profile block
+# lives in a separate extension (../credit-wallet-profile).
+
+[[extensions]]
+type = "ui_extension"
+name = "Credit Wallet"
+handle = "credit-wallet"
+
+[[extensions.targeting]]
+target = "customer-account.page.render"
+module = "./src/WalletPage.jsx"
+
+[extensions.capabilities]
+# Enables the in-extension Customer Account API (reads the signed-in
+# customer's own store-credit balance). Requires protected customer data
+# access approval before going live.
+api_access = true

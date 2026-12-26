@@ -1,0 +1,6 @@
+{
+  "name": "Credit wallet",
+  "balance.label": "Available store credit",
+  "apply.instructions": "At checkout, sign in and tap \u201cApply store credit\u201d.",
+  "empty": "You don't have any store credit yet."
+}

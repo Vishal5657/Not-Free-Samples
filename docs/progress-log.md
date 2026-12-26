@@ -4,6 +4,51 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 — M5 QR deep-link + M6 Wallet extensions
+
+**M5 — QR service (done, 39/39 offline tests):**
+- `ShopSetting` model + migration caches `Shop.customerAccountsV2.url` (new
+  customer-accounts root, verified in docs) for precise deep-links.
+- `accounts.server.ts`: `refreshAccountsUrl`/`getAccountsUrl`, `buildLoginRedirect`
+  (cached root → else storefront `/account` fallback), `qrLink`, `printFallback`, `logScan`.
+- `routes/r.$token.tsx`: public route → look up grant by `qrToken` → `logScan`
+  (count++, first-scan set once, `EventLog scan`) → 302 to sign-in/Wallet; invalid
+  token → neutral page.
+- `app._index` loader lazily caches the accounts URL once.
+- Tests added: scan logging (count++, first-scan immutable, 2 scan events) + redirect
+  building (fallback + cached). Suite: **39/39**, tsc + build green.
+
+**M6 — Wallet customer-account UI extensions (done, build-validated):**
+- Two extensions (a full-page target cannot coexist with other targets — verified):
+  - `extensions/credit-wallet/` — `customer-account.page.render` full-page Wallet.
+  - `extensions/credit-wallet-profile/` — `customer-account.profile.block.render` card
+    linking to the Wallet via `extension:credit-wallet/`.
+- **Preact + Shopify web components** (`<s-...>`), data via
+  `fetch('shopify://customer-account/api/2026-07/graphql.json')` reading
+  `customer.storeCreditAccounts { balance }` — matches the spec's stack exactly and the
+  current (2026-10) docs model.
+- Framing copy per spec: wallet/investment tone, store-wide truth, and the **"tap Apply
+  store credit at checkout"** coach line (never "automatic"). Profile card hidden when
+  balance is 0.
+- `[extensions.capabilities] api_access = true` enables the in-extension Customer Account
+  API (needs protected-customer-data approval to go live).
+
+**Scope notes / deferred (honest deviations):**
+- Extension build/preview needs `shopify app dev` (CLI blocked here). I validated the JSX
+  bundles cleanly with esbuild and the toml against docs; live render is a human step.
+- The per-grant **transaction ledger with expiry dates** and **product-specific
+  framing/progress bar** ("₹349 of ₹800 toward A2 Ghee") are **M6.1**: the first needs the
+  Customer Account API *transaction* subfields confirmed against the live schema (can't
+  verify via MCP, which is Admin-only); the second needs app-rule data pulled into the
+  extension (session-token/app-proxy path, best validated live). Headline **balance** is
+  live and correct now, satisfying M6's core acceptance.
+- Merchant must add the full-page extension in the checkout & accounts editor (page
+  doesn't load until added) — documented in README.
+
+**Next:** M7 — anti-loop guard (cart-checkout-validation Function), then M8 dashboard.
+
+---
+
 ## 2026-12-21 — Session 2 (cont.) — M4 refund clawback (verified offline)
 
 **Guardrail — verified against live 2026-07 schema:**
