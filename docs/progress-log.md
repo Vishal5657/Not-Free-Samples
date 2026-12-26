@@ -4,6 +4,42 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-26 — Session 3 (cont.) — M6.1 Wallet ledger + product framing
+
+Closed the two M6 deferrals, both verified against the live schema this session.
+
+**Ledger (per-credit, with expiry):** verified the Customer Account API
+`StoreCreditAccountCreditTransaction` has `amount`, **`remainingAmount`** (unspent portion),
+`expiresAt`, `createdAt` (needs `customer_read_store_credit_account_transactions`). The
+Wallet now renders a ledger of each live credit (remaining + expiry), sorted soonest-expiry
+first. Query is best-effort: if the transactions scope isn't granted it degrades to
+balance-only (no wholesale failure).
+
+**Product framing / progress ("₹349 of ₹800 toward A2 Ghee"):** made it DB-driven so it's
+pure + testable and needs no per-view Admin call:
+- `products.server.ts` `resolveProductFraming()` resolves target product title/price/handle/
+  url via Admin (`priceRangeV2`/`onlineStoreUrl`, verified) **once at rule creation**.
+- `targetFraming` snapshot added to `SampleRule`, `CreditGrant`, `PendingGrant` (migration)
+  and threaded through issuance + rescue + manual issue.
+- `wallet.server.ts` `computeWalletCards()` (pure) turns grants → progress cards
+  (coveredPct capped at 100, goal, target).
+- `/wallet-data` route authenticates the extension via
+  `authenticate.public.customerAccount` (verified pattern: `sessionToken.dest`/`.sub` + CORS),
+  returns the cards for the signed-in customer.
+- Extension fetches `/wallet-data` with `shopify.sessionToken.get()` → `Authorization:
+  Bearer`, renders the progress bar + "Shop {product}" link. `APP_URL` constant gates it;
+  empty → balance + ledger still render (graceful).
+
+**Verified (green):** `npm test` **69/69** issuance (adds computeWalletCards: coveredPct
+44% for 349/800, goal, null when no framing) + **7/7** anti-loop. `tsc`, `remix build`,
+`eslint`, extension esbuild bundle all clean.
+
+**Live-only:** the ledger (Customer Account API transactions) and the framing fetch
+(session-token → `/wallet-data`, plus setting `APP_URL`) render only in a real customer
+account via `shopify app dev`; computation + endpoint join logic are verified offline.
+
+---
+
 ## 2026-12-26 — Session 3 (cont.) — M10 hardening + test matrix + deploy docs
 
 **Done (M10 — all milestones M1–M10 now complete):**

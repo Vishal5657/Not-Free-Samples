@@ -40,6 +40,7 @@ model SampleRule {
   currency             String   @default("INR")
   expiryDays           Int      @default(90)
   targetProductIds     String // JSON — framing/UX only
+  targetFraming        String   @default("[]") // JSON [{productId,title,price,currency,handle,url}] (M6.1)
   oneCreditPerCustomer Boolean  @default(true)
   active               Boolean  @default(true)
   createdAt            DateTime @default(now())
@@ -59,6 +60,7 @@ model CreditGrant {
   currency                   String    @default("INR")
   shopifyCreditTransactionId String?
   targetProductIds           String // JSON
+  targetFraming              String    @default("[]") // JSON snapshot for the Wallet (M6.1)
   qrToken                    String    @unique
   qrFirstScanAt              DateTime?
   scanCount                  Int       @default(0)
@@ -97,6 +99,7 @@ model PendingGrant {
   amount           Decimal
   currency         String    @default("INR")
   targetProductIds String
+  targetFraming    String    @default("[]")
   expiryDays       Int       @default(90)
   status           String    @default("pending") // pending|issued|cancelled
   createdAt        DateTime  @default(now())

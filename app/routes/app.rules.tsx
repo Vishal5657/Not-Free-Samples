@@ -19,6 +19,7 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { formatMoney } from "../models/money.server";
 import { markSampleVariant } from "../models/metafields.server";
+import { resolveProductFraming } from "../models/products.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -80,6 +81,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       currency: "INR",
       expiryDays: Number.isFinite(expiryDays) ? expiryDays : 90,
       targetProductIds: JSON.stringify(targetIds),
+      targetFraming: JSON.stringify(await resolveProductFraming(admin, targetIds)),
     },
   });
 

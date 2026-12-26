@@ -23,6 +23,7 @@ import {
   runReminders,
   selectDueReminders,
 } from "../app/models/reminders.server";
+import { computeWalletCards } from "../app/models/wallet.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
@@ -596,6 +597,41 @@ async function main() {
   check("one error recorded on failure", runA.errors >= 1);
   const runB = await runReminders(SHOP, flakySender);
   check("retry succeeds after earlier failure", runB.sent >= 1);
+
+  console.log("Test 23: Wallet framing — coveredPct from target price");
+  const framing = JSON.stringify([
+    {
+      productId: "gid://shopify/Product/222",
+      title: "A2 Ghee",
+      price: 800,
+      currency: "INR",
+      handle: "a2-ghee",
+      url: "https://shop/products/a2-ghee",
+    },
+  ]);
+  const cards = computeWalletCards([
+    {
+      id: "g1",
+      sampleSku: "SAMPLE-GHEE",
+      amount: { toString: () => "349" },
+      currency: "INR",
+      expiresAt: new Date("2026-09-12"),
+      targetFraming: framing,
+    },
+    {
+      id: "g2",
+      sampleSku: "SAMPLE-X",
+      amount: { toString: () => "100" },
+      currency: "INR",
+      expiresAt: null,
+      targetFraming: "[]",
+    },
+  ]);
+  check("card1 coveredPct == 44 (349/800)", cards[0].coveredPct === 44);
+  check("card1 target title present", cards[0].target?.title === "A2 Ghee");
+  check("card1 goal == 800", cards[0].goal === 800);
+  check("card2 no framing → coveredPct null", cards[1].coveredPct === null);
+  check("card2 target null", cards[1].target === null);
 
   await reset();
 

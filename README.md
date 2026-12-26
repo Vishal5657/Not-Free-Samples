@@ -120,3 +120,17 @@ appears automatically on the account profile and links to the Wallet.
 
 Reading store-credit balances from the extension requires **protected customer data
 access** to be approved for the app before it can go live.
+
+### Wallet ledger + product framing (M6.1)
+The Wallet shows a **per-credit ledger** (remaining amount + expiry) read from the
+Customer Account API's `storeCreditAccount.transactions` — this needs the
+`customer_read_store_credit_account_transactions` scope; the ledger query degrades
+gracefully (balance still shows) if the scope isn't granted.
+
+The **product framing / progress bar** ("₹349 of ₹800 toward A2 Ghee") comes from the
+app backend route `/wallet-data`, authenticated with the extension's session token
+(`authenticate.public.customerAccount`). Framing is resolved once at rule-creation
+(target product title/price/url) and stored on each grant, so the endpoint is a pure DB
+read. **Set `APP_URL` at the top of `extensions/credit-wallet/src/WalletPage.jsx`** to the
+deployed app URL (the `shopify app dev` tunnel URL in dev) to enable it — left empty, the
+Wallet still shows balance + ledger, just without the progress bar.

@@ -45,6 +45,7 @@ export async function manualIssue(
     currency,
     expiresAt,
     targetProductIds: "[]",
+    targetFraming: "[]",
     sampleSku: "manual",
     orderId: "manual",
     orderLineId: `manual-${Date.now()}`,

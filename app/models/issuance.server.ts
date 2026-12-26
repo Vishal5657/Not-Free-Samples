@@ -80,6 +80,7 @@ interface MatchedLine {
     currency: string;
     expiryDays: number;
     targetProductIds: string;
+    targetFraming: string;
     oneCreditPerCustomer: boolean;
   };
 }
@@ -90,6 +91,7 @@ interface CreditParams {
   currency: string;
   expiresAt: Date;
   targetProductIds: string;
+  targetFraming: string;
   sampleSku: string;
   orderId: string;
   orderLineId: string;
@@ -146,6 +148,7 @@ export async function creditCustomer(
         currency: p.currency,
         shopifyCreditTransactionId: txn?.id ?? null,
         targetProductIds: p.targetProductIds,
+        targetFraming: p.targetFraming,
         qrToken: randomToken(),
         status: "issued",
         expiresAt: p.expiresAt,
@@ -282,6 +285,7 @@ export async function issueCreditForOrder(
           amount: rule.creditAmount,
           currency: rule.currency,
           targetProductIds: rule.targetProductIds,
+          targetFraming: rule.targetFraming,
           expiryDays: rule.expiryDays,
         },
       });
@@ -308,6 +312,7 @@ export async function issueCreditForOrder(
       currency: rule.currency,
       expiresAt,
       targetProductIds: rule.targetProductIds,
+      targetFraming: rule.targetFraming,
       sampleSku: sku,
       orderId,
       orderLineId: String(line.id),
@@ -422,6 +427,7 @@ export async function resolvePendingGrants(
       currency: pg.currency,
       expiresAt,
       targetProductIds: pg.targetProductIds,
+      targetFraming: pg.targetFraming,
       sampleSku: pg.sampleSku,
       orderId: pg.orderId,
       orderLineId: pg.orderLineId,
