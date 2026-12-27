@@ -44,7 +44,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = form.get("intent");
 
   if (intent === "delete") {
-    await prisma.sampleRule.delete({ where: { id: String(form.get("id")) } });
+    const id = String(form.get("id"));
+    const rule = await prisma.sampleRule.findUnique({ where: { id } });
+    await prisma.sampleRule.delete({ where: { id } });
+
+    // Un-mark this rule's sample variants, unless another rule still uses them.
+    if (rule) {
+      const variantIds = JSON.parse(rule.sampleVariantIds) as string[];
+      const others = await prisma.sampleRule.findMany({
+        where: { shop: session.shop },
+        select: { sampleVariantIds: true },
+      });
+      const stillUsed = new Set(
+        others.flatMap((r) => JSON.parse(r.sampleVariantIds) as string[]),
+      );
+      for (const gid of variantIds) {
+        if (!stillUsed.has(gid)) await markSampleVariant(admin, gid, false);
+      }
+    }
     return { ok: true };
   }
 

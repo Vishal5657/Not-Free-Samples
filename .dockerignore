@@ -1,0 +1,12 @@
+node_modules
+build
+.cache
+.env
+*.sqlite
+*.sqlite-journal
+.git
+.gitignore
+Dockerfile
+.dockerignore
+npm-debug.log
+/tmp

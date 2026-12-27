@@ -92,6 +92,42 @@ export function createTransportSender(
   };
 }
 
+/**
+ * Built-in HTTP transport: POSTs the reminder to `REMINDER_WEBHOOK_URL` as JSON
+ * `{ to, template, vars }`. This is the drop-in for an existing Firebase /
+ * WhatsApp / email send-path — that service resolves the recipient from the
+ * customer id and renders the template. Returns null when no URL is configured.
+ */
+export function webhookTransport(
+  url = process.env.REMINDER_WEBHOOK_URL,
+): MessageTransport | null {
+  if (!url) return null;
+  return {
+    async sendMessage(args) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(process.env.REMINDER_WEBHOOK_TOKEN
+            ? { Authorization: `Bearer ${process.env.REMINDER_WEBHOOK_TOKEN}` }
+            : {}),
+        },
+        body: JSON.stringify(args),
+      });
+      if (!res.ok) throw new Error(`reminder webhook ${res.status}`);
+    },
+  };
+}
+
+/**
+ * The sender the scheduled job should use: the configured HTTP transport if
+ * `REMINDER_WEBHOOK_URL` is set, otherwise the dev console sender.
+ */
+export function defaultSender(): ReminderSender {
+  const transport = webhookTransport();
+  return transport ? createTransportSender(transport, "webhook") : consoleSender;
+}
+
 /** Select grants due for a reminder (non-overlapping expiry windows). */
 export async function selectDueReminders(
   shop: string,

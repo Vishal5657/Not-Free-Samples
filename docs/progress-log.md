@@ -4,6 +4,28 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-27 — Session 4 — finishable gaps closed + hosting prep
+
+- **Reminder send-path now functional** (not just console): `webhookTransport()` POSTs
+  `{to, template, vars}` to `REMINDER_WEBHOOK_URL` (optional bearer token) — the drop-in
+  for the Firebase/WhatsApp/email path; `defaultSender()` uses it when configured, else
+  console. `run-reminders.ts` wired to `defaultSender()`.
+- **Rule delete now un-marks** sample variants (`$app:is_sample=false`) unless another
+  rule still references them.
+- **Dockerfile + .dockerignore** added (Node 22 alpine; `npm run docker-start` migrates
+  then serves) for container hosts. `.env.example` documents `REMINDER_WEBHOOK_URL` +
+  `QR_TOKEN_SECRET`.
+
+Verified: `npm test` 69/69 + 7/7, `tsc`, `remix build`, `eslint` clean.
+
+**Still genuinely not done (requires their store / hosting — can't be done in-sandbox):**
+live install + test-matrix checklist; §0 human prerequisites; set `APP_URL` in the Wallet
+extension; grant `customer_read_store_credit_account_transactions` + protected-customer-data
+approval; add the full-page Wallet in the accounts editor; deploy (host the Remix app on
+Postgres + `shopify app deploy` for extensions/Function + a cron for reminders).
+
+---
+
 ## 2026-12-26 — Session 3 (cont.) — M6.1 Wallet ledger + product framing
 
 Closed the two M6 deferrals, both verified against the live schema this session.

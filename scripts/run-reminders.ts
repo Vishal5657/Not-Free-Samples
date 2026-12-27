@@ -7,7 +7,7 @@
  * Run: npx tsx scripts/run-reminders.ts
  */
 import prisma from "../app/db.server";
-import { runReminders, consoleSender } from "../app/models/reminders.server";
+import { runReminders, defaultSender } from "../app/models/reminders.server";
 
 async function main() {
   const sessions = await prisma.session.findMany({ select: { shop: true } });
@@ -16,8 +16,9 @@ async function main() {
     console.log("No installed shops found.");
     return;
   }
+  const sender = defaultSender();
   for (const shop of shops) {
-    const r = await runReminders(shop, consoleSender);
+    const r = await runReminders(shop, sender);
     console.log(
       `reminders ${shop}: sent=${r.sent} skipped=${r.skipped} errors=${r.errors} ` +
         `(30d=${r.byKind.expiry_30} 7d=${r.byKind.expiry_7} nr21=${r.byKind.never_redeemed_21})`,
