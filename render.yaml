@@ -1,0 +1,54 @@
+# Render Blueprint (starting template — adjust plans/region/schedule).
+# Deploy: Render dashboard → New → Blueprint → point at this repo.
+# Set the `sync: false` secrets in the dashboard after the first deploy, then set
+# SHOPIFY_APP_URL to the web service's URL and run `shopify app deploy`.
+# NOTE: switch prisma/schema.prisma datasource provider to "postgresql" first.
+
+services:
+  - type: web
+    name: sample-to-credit
+    runtime: docker
+    plan: starter
+    region: singapore
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sample-credit-db
+          property: connectionString
+      - key: SCOPES
+        value: write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,read_orders,read_products
+      - key: SHOPIFY_API_KEY
+        sync: false
+      - key: SHOPIFY_API_SECRET
+        sync: false
+      - key: SHOPIFY_APP_URL
+        sync: false
+      - key: QR_TOKEN_SECRET
+        sync: false
+      - key: REMINDER_WEBHOOK_URL
+        sync: false
+      - key: REMINDER_WEBHOOK_TOKEN
+        sync: false
+
+  - type: cron
+    name: sample-to-credit-reminders
+    runtime: docker
+    plan: starter
+    region: singapore
+    schedule: "37 3 * * *" # ~09:07 IST daily; adjust to taste
+    dockerCommand: npm run reminders
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sample-credit-db
+          property: connectionString
+      - key: REMINDER_WEBHOOK_URL
+        sync: false
+      - key: REMINDER_WEBHOOK_TOKEN
+        sync: false
+
+databases:
+  - name: sample-credit-db
+    plan: starter
+    region: singapore
