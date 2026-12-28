@@ -20,15 +20,13 @@ So "hosting" = (1) deploy the Remix server somewhere with a stable HTTPS URL + P
   (+ optional `REMINDER_WEBHOOK_TOKEN`), and `QR_TOKEN_SECRET`.
 - A **scheduler/cron** to run `npm run reminders` (e.g. daily).
 
-## Switch Prisma to Postgres (one-time)
-In `prisma/schema.prisma`:
-```prisma
-datasource db {
-  provider = "postgresql"   // was "sqlite"
-  url      = env("DATABASE_URL")
-}
-```
-Then `npx prisma migrate deploy` runs on boot via `npm run docker-start`.
+## Postgres on the host (automatic)
+You do **not** need to hand-edit the schema. The container boot script
+`scripts/start-prod.sh` (run by `npm run docker-start`) flips the Prisma datasource to
+`postgresql` on the ephemeral container and runs `prisma db push` — which creates the
+schema directly from the models (no SQLite-flavored migration SQL, which would fail on
+Postgres). Local dev stays on SQLite. Just point `DATABASE_URL` at your Postgres.
+(The Postgres schema is validated: `prisma validate` passes with `provider = postgresql`.)
 
 ## Recommended hosts
 
@@ -67,7 +65,7 @@ hitting a small protected endpoint.
   are fiddlier. Use a container host instead.
 
 ## Full go-live sequence
-1. Pick a host, provision Postgres, set env vars; switch Prisma to `postgresql`.
+1. Pick a host, provision Postgres, set env vars (Postgres boot is automatic — see above).
 2. Deploy the Remix server; note its HTTPS URL.
 3. Set `application_url` + `auth.redirect_urls` (and `SHOPIFY_APP_URL`) to that URL.
 4. `shopify app deploy` → pushes webhooks, extensions, and the Function.

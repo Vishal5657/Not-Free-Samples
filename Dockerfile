@@ -13,9 +13,14 @@ RUN npm ci && npm cache clean --force
 
 COPY . .
 
+# Generate the Prisma client (SQLite provider at build time; start-prod.sh
+# regenerates for Postgres at boot) so the server build can resolve it.
+RUN npx prisma generate
+
 RUN npm run build
 
-# Drop dev dependencies for a smaller runtime image.
+# Drop dev dependencies for a smaller runtime image (tsx + prisma stay — they're
+# runtime deps used by start-prod.sh and the reminders cron).
 RUN npm prune --omit=dev
 
 # `npm run docker-start` runs `prisma generate && prisma migrate deploy` then

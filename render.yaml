@@ -2,7 +2,8 @@
 # Deploy: Render dashboard → New → Blueprint → point at this repo.
 # Set the `sync: false` secrets in the dashboard after the first deploy, then set
 # SHOPIFY_APP_URL to the web service's URL and run `shopify app deploy`.
-# NOTE: switch prisma/schema.prisma datasource provider to "postgresql" first.
+# NOTE: the container boot (scripts/start-prod.sh) switches Prisma to postgresql and
+# runs `prisma db push` automatically — no manual schema edit needed.
 
 services:
   - type: web
@@ -37,7 +38,7 @@ services:
     plan: starter
     region: singapore
     schedule: "37 3 * * *" # ~09:07 IST daily; adjust to taste
-    dockerCommand: npm run reminders
+    dockerCommand: sh scripts/reminders-prod.sh
     envVars:
       - key: DATABASE_URL
         fromDatabase:
