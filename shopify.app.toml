@@ -1,11 +1,9 @@
 # Sample-to-Credit — Shopify app configuration.
 # Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
-# NOTE: `client_id` and `application_url` are filled in by `shopify app config link`
-# / `shopify app dev` against your Partner app. Placeholders below are safe to commit.
 
 name = "not-free-samples"
 handle = "not-free-samples"
-# client_id = ""            # set by `shopify app config link`
+client_id = "5bdcb8eb3317d74277bfd3ecf064e632"
 application_url = "https://sample-to-credit.onrender.com"
 embedded = true
 
