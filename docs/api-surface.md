@@ -38,6 +38,10 @@ Extension scope:
 - `refunds/create`   — clawback (M4)
 - `orders/cancelled` — clawback (M4)
 - `customers/create` — guest-order rescue (M3)
+- **Mandatory privacy/compliance** (required for apps handling customer data):
+  `customers/data_request`, `customers/redact`, `shop/redact` → `/webhooks/app/compliance`
+  (declared via `compliance_topics` in `shopify.app.toml`; handled by
+  `webhooks.app.compliance.tsx` → `compliance.server.ts` redaction).
 
 Every handler: verify HMAC, reject stale timestamps, dedupe via `ProcessedWebhook`.
 

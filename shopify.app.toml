@@ -26,6 +26,12 @@ redirect_urls = [
 [webhooks]
 api_version = "2026-07"
 
+  # Mandatory privacy / GDPR compliance webhooks (required for apps handling
+  # customer data). Handled by app/routes/webhooks.app.compliance.tsx.
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "/webhooks/app/compliance"
+
   [[webhooks.subscriptions]]
   topics = [ "app/uninstalled" ]
   uri = "/webhooks/app/uninstalled"

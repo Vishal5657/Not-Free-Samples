@@ -24,6 +24,7 @@ import {
   selectDueReminders,
 } from "../app/models/reminders.server";
 import { computeWalletCards } from "../app/models/wallet.server";
+import { redactCustomer, redactShop } from "../app/models/compliance.server";
 
 const SHOP = "test-shop.myshopify.com";
 let txnSeq = 0;
@@ -632,6 +633,41 @@ async function main() {
   check("card1 goal == 800", cards[0].goal === 800);
   check("card2 no framing → coveredPct null", cards[1].coveredPct === null);
   check("card2 target null", cards[1].target === null);
+
+  console.log("Test 24: GDPR redaction — customer + shop");
+  await reset();
+  const cg = "gid://shopify/Customer/4242";
+  await prisma.creditGrant.create({
+    data: {
+      shop: SHOP, shopifyCustomerId: cg, orderId: "1", orderLineId: "1",
+      sampleSku: "S", amount: "349", currency: "INR", targetProductIds: "[]",
+      qrToken: "rdct1", status: "issued",
+    },
+  });
+  await prisma.customerIndex.create({ data: { shop: SHOP, shopifyCustomerId: cg } });
+  await prisma.pendingGrant.create({
+    data: {
+      shop: SHOP, email: "redact@example.com", orderId: "2", orderLineId: "1",
+      sampleSku: "S", amount: "199", currency: "INR", targetProductIds: "[]",
+    },
+  });
+  await redactCustomer(SHOP, 4242, "Redact@Example.com");
+  check("customer grants deleted", (await prisma.creditGrant.count({ where: { shop: SHOP, shopifyCustomerId: cg } })) === 0);
+  check("customer index deleted", (await prisma.customerIndex.count({ where: { shop: SHOP, shopifyCustomerId: cg } })) === 0);
+  check("pending (by email) deleted", (await prisma.pendingGrant.count({ where: { shop: SHOP, email: "redact@example.com" } })) === 0);
+
+  await prisma.sampleRule.create({
+    data: {
+      shop: SHOP, sampleVariantIds: "[]", creditAmount: "1", currency: "INR",
+      expiryDays: 90, targetProductIds: "[]",
+    },
+  });
+  await redactShop(SHOP);
+  const leftover =
+    (await prisma.sampleRule.count({ where: { shop: SHOP } })) +
+    (await prisma.creditGrant.count({ where: { shop: SHOP } })) +
+    (await prisma.eventLog.count({ where: { shop: SHOP } }));
+  check("shop/redact removes all shop rows", leftover === 0);
 
   await reset();
 
