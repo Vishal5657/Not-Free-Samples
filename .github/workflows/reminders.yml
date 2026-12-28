@@ -1,0 +1,33 @@
+name: reminders
+
+# Free reminders cron (replaces a paid Render cron job).
+# Runs scripts/reminders-prod.sh (flips Prisma to Postgres, then runs the job).
+#
+# IMPORTANT:
+#  - Scheduled runs only fire from the repository's DEFAULT branch. Merge this
+#    branch to the default branch (or make it default) for the schedule to run.
+#    You can always trigger it manually from the Actions tab (workflow_dispatch).
+#  - Set repo secrets (Settings → Secrets and variables → Actions):
+#      DATABASE_URL          your Postgres URL (Neon / Render external URL)
+#      REMINDER_WEBHOOK_URL  (optional) your email/WhatsApp send-path endpoint
+#      REMINDER_WEBHOOK_TOKEN (optional) bearer token for that endpoint
+
+on:
+  schedule:
+    - cron: "37 3 * * *" # ~09:07 IST daily; adjust as you like
+  workflow_dispatch: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: sh scripts/reminders-prod.sh
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REMINDER_WEBHOOK_URL: ${{ secrets.REMINDER_WEBHOOK_URL }}
+          REMINDER_WEBHOOK_TOKEN: ${{ secrets.REMINDER_WEBHOOK_TOKEN }}
