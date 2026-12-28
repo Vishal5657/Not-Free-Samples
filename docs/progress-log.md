@@ -4,6 +4,35 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-28 — Session 5 — DEPLOYED (free stack: Render + Neon + GitHub Actions)
+
+**The Remix backend is live on a $0 stack.**
+- **Render free web service** `sample-to-credit` → https://sample-to-credit.onrender.com
+  (deploy `dep-dcp9a58ae00c7380cmpg` status **live**). Docker image builds + boots;
+  `start-prod.sh` flips Prisma to postgres + `db push`. Env set: SHOPIFY_API_KEY/SECRET,
+  SHOPIFY_APP_URL, SCOPES, QR_TOKEN_SECRET, DATABASE_URL.
+- **Neon free Postgres** (project "Not Free Sample", us-east-2) — used the **direct**
+  (non-pooled) connection for DATABASE_URL so `db push` works. **All 9 app tables +
+  _prisma_migrations created** (verified via Neon run_sql).
+- **GitHub Actions** `.github/workflows/reminders.yml` — free daily reminders (runs
+  `reminders-prod.sh`); needs repo secret DATABASE_URL + default-branch to schedule.
+- `shopify.app.toml`: client_id `5bdcb8eb…`, application_url + redirect_urls → Render URL;
+  mandatory GDPR compliance webhooks added earlier.
+
+**Still required (Shopify Partner login — not doable from the sandbox):**
+1. `shopify app deploy` → pushes webhooks (incl. compliance) + Wallet/profile extensions +
+   anti-loop Function, and sets the Partner app's URL/redirects from the toml.
+2. Open/install the app in Avikta Farms admin → OAuth creates the Session row.
+3. Add the full-page Wallet in the checkout & accounts editor.
+4. Request protected customer data access.
+5. Reminders: add Neon DATABASE_URL as a GitHub Actions secret; merge branch to default
+   for the schedule to fire.
+
+Caveat: Render free web service sleeps when idle (cold start ~30–60s); Shopify's 48h
+webhook retries absorb it for a single store.
+
+---
+
 ## 2026-12-27 — Session 4 — finishable gaps closed + hosting prep
 
 - **Reminder send-path now functional** (not just console): `webhookTransport()` POSTs
