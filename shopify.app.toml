@@ -6,7 +6,7 @@
 name = "not-free-samples"
 handle = "not-free-samples"
 # client_id = ""            # set by `shopify app config link`
-application_url = "https://example.com"
+application_url = "https://sample-to-credit.onrender.com"
 embedded = true
 
 [build]
@@ -18,9 +18,9 @@ scopes = "write_store_credit_account_transactions,read_store_credit_account_tran
 
 [auth]
 redirect_urls = [
-  "https://example.com/auth/callback",
-  "https://example.com/auth/shopify/callback",
-  "https://example.com/api/auth/callback"
+  "https://sample-to-credit.onrender.com/auth/callback",
+  "https://sample-to-credit.onrender.com/auth/shopify/callback",
+  "https://sample-to-credit.onrender.com/api/auth/callback"
 ]
 
 [webhooks]

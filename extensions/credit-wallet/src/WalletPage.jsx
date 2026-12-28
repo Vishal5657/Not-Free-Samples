@@ -19,7 +19,7 @@ const API_VERSION = "2026-07";
 // Set to your deployed app URL (SHOPIFY_APP_URL) to enable product framing /
 // progress bars. In dev, the `shopify app dev` tunnel URL. Empty → the Wallet
 // still shows balance + ledger, just without the per-product progress.
-const APP_URL = "";
+const APP_URL = "https://sample-to-credit.onrender.com";
 
 const BALANCE_QUERY = `query WalletBalance {
   customer {
