@@ -4,6 +4,31 @@ Append at the end of every work session. Newest entry at the top.
 
 ---
 
+## 2026-12-29 — Session 6 — why the app never installed, and the fixes
+
+**Findings:** Neon has 0 sessions and the store has 0 orders. The only login attempt
+(28 Dec 17:08 UTC) was sent to Shopify's install page and never came back.
+`shopify app deploy` had never been run, and it could not have succeeded:
+- Function had no `src/index.js`, `schema.graphql`, codegen config or wasm path, and its
+  export name was not kebab-case.
+- Wallet extensions lacked `@preact/signals` (bundle error) and a Preact JSX config.
+- Customer Account API scopes (`customer_read_*`) and the metafield write scopes were missing.
+
+**Also fixed:** expiring offline tokens (required by Shopify for new apps; needed
+`shopify-app-remix` v6 + two `Session` columns), Manual adjust form could not be typed in,
+Sample rules reported success on failure and reloaded out of the embedded session, SKU
+filter was read-only, CSV export was unauthenticated.
+
+**Deploying to Shopify without a terminal:** Actions → "Deploy to Shopify" → Run workflow.
+Needs repo secret `SHOPIFY_APP_AUTOMATION_TOKEN` (Dev Dashboard), and protected customer
+data access requested first (the order/customer webhooks need it).
+
+**Known gap:** `/wallet-data` product framing needs `network_access = true` on
+`credit-wallet`, which Shopify must grant before a deploy with it succeeds. Until then the
+Wallet shows balance + ledger without the progress bar.
+
+---
+
 ## 2026-12-28 — Session 5 — DEPLOYED (free stack: Render + Neon + GitHub Actions)
 
 **The Remix backend is live on a $0 stack.**

@@ -12,7 +12,9 @@ include_config_on_deploy = true
 
 [access_scopes]
 # Least privilege — spec §4.
-scopes = "write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,read_orders,read_products"
+#  - write_customers / write_products: the $app metafields read by the anti-loop Function.
+#  - customer_*: the Wallet extensions' Customer Account API queries.
+scopes = "write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,write_customers,read_orders,read_products,write_products,customer_read_customers,customer_read_store_credit_accounts,customer_read_store_credit_account_transactions"
 
 [auth]
 redirect_urls = [

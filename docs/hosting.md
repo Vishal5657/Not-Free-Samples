@@ -46,7 +46,7 @@ fly launch           # detects the Dockerfile; creates app + fly.toml
 fly postgres create  # managed Postgres
 fly postgres attach <db>   # sets DATABASE_URL
 fly secrets set SHOPIFY_API_KEY=... SHOPIFY_API_SECRET=... SHOPIFY_APP_URL=https://<app>.fly.dev \
-  SCOPES="write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,read_orders,read_products" \
+  SCOPES="write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,write_customers,read_orders,read_products,write_products,customer_read_customers,customer_read_store_credit_accounts,customer_read_store_credit_account_transactions" \
   REMINDER_WEBHOOK_URL=... QR_TOKEN_SECRET=...
 fly deploy
 ```

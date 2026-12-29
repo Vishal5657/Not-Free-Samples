@@ -1,0 +1,26 @@
+name: Deploy to Shopify
+
+# Releases shopify.app.toml (URLs, scopes, webhooks) plus the extensions and the
+# Function. The Remix server itself is hosted on Render, not by this workflow.
+#
+# Repo secret required: SHOPIFY_APP_AUTOMATION_TOKEN (Dev Dashboard → your app →
+# app automation tokens). Request protected customer data access before running.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx --yes @shopify/cli@5 app deploy --allow-updates
+        env:
+          SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}

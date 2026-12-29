@@ -28,6 +28,9 @@ model Session {
   locale        String?
   collaborator  Boolean?  @default(false)
   emailVerified Boolean?  @default(false)
+  // Expiring offline access tokens (required by Shopify).
+  refreshToken        String?
+  refreshTokenExpires DateTime?
 }
 
 // --- App domain models (spec §6) ---

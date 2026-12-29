@@ -18,7 +18,7 @@ services:
           name: sample-credit-db
           property: connectionString
       - key: SCOPES
-        value: write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,read_orders,read_products
+        value: write_store_credit_account_transactions,read_store_credit_account_transactions,read_customers,write_customers,read_orders,read_products,write_products,customer_read_customers,customer_read_store_credit_accounts,customer_read_store_credit_account_transactions
       - key: SHOPIFY_API_KEY
         sync: false
       - key: SHOPIFY_API_SECRET

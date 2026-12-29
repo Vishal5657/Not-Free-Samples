@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
-import { useState } from "react";
+import { useFetcher, useLoaderData } from "@remix-run/react";
+import { useEffect, useState } from "react";
 import {
   BlockStack,
   Banner,
@@ -45,8 +45,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "delete") {
     const id = String(form.get("id"));
-    const rule = await prisma.sampleRule.findUnique({ where: { id } });
-    await prisma.sampleRule.delete({ where: { id } });
+    const rule = await prisma.sampleRule.findFirst({
+      where: { id, shop: session.shop },
+    });
+    await prisma.sampleRule.deleteMany({ where: { id, shop: session.shop } });
 
     // Un-mark this rule's sample variants, unless another rule still uses them.
     if (rule) {
@@ -62,7 +64,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         if (!stillUsed.has(gid)) await markSampleVariant(admin, gid, false);
       }
     }
-    return { ok: true };
+    return { ok: true, intent: "delete" as const };
   }
 
   // Create. Accept a comma-separated list of variant GIDs or numeric ids.
@@ -73,6 +75,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (!raw || !amount) {
     return { ok: false, error: "Variant IDs and amount are required." };
+  }
+  if (!(Number(amount) > 0)) {
+    return { ok: false, error: "Credit amount must be more than 0." };
   }
 
   const variantIds = raw
@@ -103,10 +108,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   });
 
   // M7: mark each sample variant so the anti-loop Function can detect it.
+  const markErrors: string[] = [];
   for (const gid of variantIds) {
-    await markSampleVariant(admin, gid, true);
+    const marked = await markSampleVariant(admin, gid, true);
+    if (!marked.ok) markErrors.push(`${gid}: ${marked.error}`);
   }
-  return { ok: true };
+  return {
+    ok: true,
+    intent: "create" as const,
+    // The rule still issues credit; only the repeat-sample block is affected.
+    warning: markErrors.length
+      ? `Rule saved, but the repeat-sample block could not be set up. ${markErrors.join("; ")}`
+      : undefined,
+  };
 };
 
 export default function Rules() {
@@ -117,24 +131,30 @@ export default function Rules() {
   const [expiryDays, setExpiryDays] = useState("90");
   const [targetProductIds, setTargetProductIds] = useState("");
 
-  async function submit(intent: string, extra: Record<string, string> = {}) {
-    const body = new FormData();
-    body.set("intent", intent);
-    Object.entries(extra).forEach(([k, v]) => body.set(k, v));
-    if (intent === "create") {
-      body.set("variantIds", variantIds);
-      body.set("amount", amount);
-      body.set("expiryDays", expiryDays);
-      body.set("targetProductIds", targetProductIds);
-    }
-    await fetch("/app/rules", { method: "POST", body });
-    if (intent === "create") {
+  // useFetcher keeps the embedded session and re-runs the loader; a full
+  // window reload would drop the shop/host params and land on the login page.
+  const fetcher = useFetcher<typeof action>();
+  const busy = fetcher.state !== "idle";
+  const result = fetcher.data;
+
+  useEffect(() => {
+    if (!result?.ok) return;
+    if ("intent" in result && result.intent === "create") {
       setVariantIds("");
       setAmount("");
+      shopify.toast.show("Rule saved");
+    } else {
+      shopify.toast.show("Rule deleted");
     }
-    shopify.toast.show(intent === "delete" ? "Rule deleted" : "Rule saved");
-    // Reload loader data.
-    window.location.reload();
+  }, [result, shopify]);
+
+  function submit(intent: "create" | "delete", id = "") {
+    fetcher.submit(
+      intent === "create"
+        ? { intent, variantIds, amount, expiryDays, targetProductIds }
+        : { intent, id },
+      { method: "post" },
+    );
   }
 
   return (
@@ -143,9 +163,14 @@ export default function Rules() {
       <BlockStack gap="400">
         <Banner tone="info">
           A rule maps sample variant(s) → the store credit granted when bought.
-          Target products are framing only (credit is store-wide). Full editor
-          with product pickers lands in M8.
+          Target products are framing only (credit is store-wide).
         </Banner>
+        {result && "error" in result && result.error ? (
+          <Banner tone="critical">{result.error}</Banner>
+        ) : null}
+        {result && "warning" in result && result.warning ? (
+          <Banner tone="warning">{result.warning}</Banner>
+        ) : null}
         <Card>
           <BlockStack gap="300">
             <Text as="h2" variant="headingMd">
@@ -184,7 +209,11 @@ export default function Rules() {
                 placeholder="gid://shopify/Product/789"
               />
               <InlineStack>
-                <Button variant="primary" onClick={() => submit("create")}>
+                <Button
+                  variant="primary"
+                  loading={busy}
+                  onClick={() => submit("create")}
+                >
                   Add rule
                 </Button>
               </InlineStack>
@@ -217,7 +246,7 @@ export default function Rules() {
                   <Button
                     tone="critical"
                     variant="plain"
-                    onClick={() => submit("delete", { id: r.id })}
+                    onClick={() => submit("delete", r.id)}
                   >
                     Delete
                   </Button>

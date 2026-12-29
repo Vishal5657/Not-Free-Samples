@@ -54,7 +54,10 @@ const shopify = shopifyApp({
   },
   future: {
     unstable_newEmbeddedAuthStrategy: true,
-    removeRest: true,
+    // Required by Shopify for apps created since 2026: non-expiring offline
+    // tokens are rejected by the Admin API. Tokens last 1h and are refreshed
+    // automatically using Session.refreshToken.
+    expiringOfflineAccessTokens: true,
   },
   ...(process.env.SHOP_CUSTOM_DOMAIN
     ? { customShopDomains: [process.env.SHOP_CUSTOM_DOMAIN] }

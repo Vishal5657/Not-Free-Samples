@@ -1,0 +1,82 @@
+# Subset of the Cart and Checkout Validation Function schema (2026-07) covering
+# what this Function reads and returns. It is only used locally to generate
+# types; Shopify validates the input query against the full schema on deploy.
+# Replace with the full schema any time: `npm run schema`.
+schema {
+  query: Input
+  mutation: MutationRoot
+}
+
+scalar Void
+
+type Input {
+  buyerJourney: BuyerJourney!
+  cart: Cart!
+}
+
+type BuyerJourney {
+  step: BuyerJourneyStep
+}
+
+enum BuyerJourneyStep {
+  CART_INTERACTION
+  CHECKOUT_COMPLETION
+  CHECKOUT_INTERACTION
+}
+
+type Cart {
+  buyerIdentity: BuyerIdentity
+  lines: [CartLine!]!
+}
+
+type BuyerIdentity {
+  customer: Customer
+}
+
+type Customer {
+  id: ID!
+  metafield(key: String!, namespace: String): Metafield
+}
+
+type CartLine {
+  id: ID!
+  merchandise: Merchandise!
+  quantity: Int!
+}
+
+union Merchandise = CustomProduct | ProductVariant
+
+type CustomProduct {
+  title: String!
+}
+
+type ProductVariant {
+  id: ID!
+  metafield(key: String!, namespace: String): Metafield
+}
+
+type Metafield {
+  type: String!
+  value: String!
+}
+
+type MutationRoot {
+  cartValidationsGenerateRun(result: CartValidationsGenerateRunResult!): Void!
+}
+
+input CartValidationsGenerateRunResult {
+  operations: [Operation!]!
+}
+
+input Operation @oneOf {
+  validationAdd: ValidationAddOperation
+}
+
+input ValidationAddOperation {
+  errors: [ValidationError!]!
+}
+
+input ValidationError {
+  message: String!
+  target: String!
+}

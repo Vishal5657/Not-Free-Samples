@@ -8,9 +8,25 @@
   "scripts": {
     "typegen": "shopify app function typegen",
     "build": "shopify app function build",
-    "preview": "shopify app function run"
+    "preview": "shopify app function run",
+    "schema": "shopify app function schema"
   },
   "dependencies": {
-    "@shopify/shopify_function": "^1.0.0"
+    "@shopify/shopify_function": "^2.0.1"
+  },
+  "codegen": {
+    "schema": "schema.graphql",
+    "documents": "src/*.graphql",
+    "generates": {
+      "./generated/api.ts": {
+        "plugins": [
+          "typescript",
+          "typescript-operations"
+        ]
+      }
+    },
+    "config": {
+      "omitOperationSuffix": true
+    }
   }
 }

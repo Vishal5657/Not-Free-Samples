@@ -38,9 +38,11 @@ shopify app dev               # tunnel + install on your dev store
 `SCOPES` from your linked app — you should not hardcode secrets.
 
 ## Scopes (least privilege)
-`write_store_credit_account_transactions`, `read_store_credit_account_transactions`,
-`read_customers`, `read_orders`, `read_products` (app) +
-`customer_read_store_credit_accounts` (extension).
+- Store credit: `write_store_credit_account_transactions`, `read_store_credit_account_transactions`
+- Reads: `read_customers`, `read_orders`, `read_products`
+- Anti-loop metafields: `write_customers`, `write_products`
+- Wallet extensions (Customer Account API): `customer_read_customers`,
+  `customer_read_store_credit_accounts`, `customer_read_store_credit_account_transactions`
 
 ## Scripts
 - `npm run dev` — `shopify app dev`

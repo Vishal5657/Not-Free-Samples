@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData, useSearchParams, Link as RemixLink } from "@remix-run/react";
+import { Form, useLoaderData, useSearchParams, Link as RemixLink } from "@remix-run/react";
+import { useState } from "react";
 import {
   Badge,
   BlockStack,
@@ -13,7 +14,7 @@ import {
   Text,
   TextField,
 } from "@shopify/polaris";
-import { TitleBar } from "@shopify/app-bridge-react";
+import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
 
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
@@ -63,6 +64,31 @@ function statusTone(status: string): "success" | "critical" | "warning" | undefi
 export default function Grants() {
   const { grants, status, sku } = useLoaderData<typeof loader>();
   const [params, setParams] = useSearchParams();
+  const [skuInput, setSkuInput] = useState(sku ?? "");
+  const [exporting, setExporting] = useState(false);
+  const shopify = useAppBridge();
+
+  // Fetch (App Bridge adds the session token) instead of a plain link, which
+  // would reach the server unauthenticated from inside the admin iframe.
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch("/app/export/never-redeemed");
+      if (!res.ok || !res.headers.get("Content-Type")?.includes("text/csv")) {
+        throw new Error(`Export failed (${res.status})`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `never-redeemed-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      shopify.toast.show("Export failed. Please try again.", { isError: true });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const setStatus = (value: string) => {
     const next = new URLSearchParams(params);
@@ -91,18 +117,21 @@ export default function Grants() {
                   onChange={(v) => setStatus(v[0] ?? "")}
                 />
               </div>
-              <form method="get" style={{ display: "flex", gap: 8, alignItems: "end" }}>
+              <Form
+                method="get"
+                style={{ display: "flex", gap: 8, alignItems: "end" }}
+              >
                 {status ? <input type="hidden" name="status" value={status} /> : null}
                 <TextField
                   label="Filter by SKU"
                   name="sku"
-                  value={sku}
-                  onChange={() => {}}
+                  value={skuInput}
+                  onChange={setSkuInput}
                   autoComplete="off"
                 />
                 <Button submit>Search</Button>
-              </form>
-              <Button url="/app/export/never-redeemed" download variant="primary">
+              </Form>
+              <Button variant="primary" onClick={exportCsv} loading={exporting}>
                 Export never-redeemed CSV
               </Button>
             </InlineStack>
