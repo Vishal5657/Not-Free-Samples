@@ -13,16 +13,17 @@ RUN npm ci && npm cache clean --force
 
 COPY . .
 
-# Generate the Prisma client (SQLite provider at build time; start-prod.sh
-# regenerates for Postgres at boot) so the server build can resolve it.
+# The committed schema uses SQLite for local dev; the image always runs Postgres.
+# Generating here (not at boot) keeps cold starts on the free plan shorter.
+RUN sed -i 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma
 RUN npx prisma generate
 
 RUN npm run build
 
 # Drop dev dependencies for a smaller runtime image (tsx + prisma stay — they're
 # runtime deps used by start-prod.sh and the reminders cron).
-RUN npm prune --omit=dev
+RUN npm prune --omit=dev && npx prisma generate
 
-# `npm run docker-start` runs `prisma generate && prisma migrate deploy` then
-# starts the Remix server (see package.json).
+# `npm run docker-start` syncs the Postgres schema, then starts the Remix server
+# (see scripts/start-prod.sh).
 CMD ["npm", "run", "docker-start"]
